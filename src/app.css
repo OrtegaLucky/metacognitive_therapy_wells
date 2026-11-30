@@ -44,7 +44,7 @@ a { color: var(--accent); }
 .grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 label { display: block; margin: 10px 0 4px; font-weight: 500; }
 label.inline { display: inline-flex; gap: 6px; align-items: center; font-weight: normal; margin: 4px 12px 4px 0; }
-input[type='text'], input[type='password'], input[type='number'], input[type='time'], textarea, select {
+:where(input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=submit], [type=button])), :where(textarea, select) {
 	width: 100%;
 	padding: 10px;
 	font: inherit;

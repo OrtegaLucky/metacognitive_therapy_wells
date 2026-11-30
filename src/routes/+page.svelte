@@ -33,7 +33,7 @@
 		<p class="muted small">Скажите себе: «Подумаю об этом вечером» — и отметьте.</p>
 		<details>
 			<summary class="small">Записать мысль (по желанию)</summary>
-			<input name="note" maxlength="300" placeholder="Например: а вдруг не успею с отчётом" />
+			<input name="note" type="text" maxlength="300" placeholder="Например: а вдруг не успею с отчётом" style="margin-top: 8px" />
 		</details>
 		<div class="grid" style="margin-top: 8px">
 			<button type="submit" name="postponed" value="yes" class="big">Отложил на вечер</button>

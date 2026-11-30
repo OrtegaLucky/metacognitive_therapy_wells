@@ -1,5 +1,5 @@
 <script>
-	// Голосовой ввод в любое текстовое поле: когда поле в фокусе, в его правом верхнем углу
+	// Голосовой ввод в любое текстовое поле: когда поле в фокусе, рядом с ним (снаружи, не поверх текста)
 	// появляется кнопка микрофона. Нажали — запись, нажали ещё раз — текст дописывается в поле.
 	// Поля с атрибутом data-novoice (у «Разговора» свой микрофон) пропускаются.
 	import { onMount } from 'svelte';
@@ -21,10 +21,13 @@
 		!el.disabled &&
 		(el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text', 'search', ''].includes(el.getAttribute('type') ?? '')));
 
+	// Кнопка снаружи поля: слева от него, если хватает места (широкий экран), иначе над полем у правого края.
+	// left — правый край кнопки (кнопка сдвинута на свою ширину влево), так при записи она растёт не на поле.
 	function place() {
 		if (!target?.isConnected) return;
 		const r = target.getBoundingClientRect();
-		pos = { top: r.top + window.scrollY + 4, left: r.right + window.scrollX - 40 };
+		if (r.left >= 56) pos = { top: r.top + window.scrollY, left: r.left + window.scrollX - 8 };
+		else pos = { top: r.top + window.scrollY - 38, left: r.right + window.scrollX };
 	}
 
 	onMount(() => {
@@ -120,6 +123,7 @@
 	.mic-wrap {
 		position: absolute;
 		z-index: 30;
+		transform: translateX(-100%);
 	}
 	.mic {
 		min-width: 36px;
@@ -137,7 +141,6 @@
 		background: #c0392b;
 		color: #fff;
 		border-color: #c0392b;
-		transform: translateX(-24px);
 	}
 	.err {
 		position: absolute;

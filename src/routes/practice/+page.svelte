@@ -30,6 +30,15 @@
 	<div><b>{data.chain.totals.scales}</b><span>GAD-7</span></div>
 </div>
 
+<details class="card">
+	<summary><b>Маршрут курса</b> <span class="small muted">· 11 этапов</span></summary>
+	<ol class="route">
+		{#each data.route as r}
+			<li class:now={r.number === data.stage} class:later={r.number > data.stage}>{r.title}{#if r.number === data.stage && data.run.current} — сейчас{/if}</li>
+		{/each}
+	</ol>
+</details>
+
 {#each data.chain.stages as s, i}
 	<details class="card" open={i === data.chain.stages.length - 1}>
 		<summary><b>{s.title}</b> <span class="small muted">· с {fmtDate(s.started_at)} · событий: {s.events.length}</span></summary>
@@ -65,6 +74,18 @@
 {/if}
 
 <style>
+	.route {
+		margin: 8px 0 0;
+		padding-left: 22px;
+		line-height: 1.7;
+	}
+	.route .now {
+		font-weight: 600;
+		color: var(--accent);
+	}
+	.route .later {
+		opacity: 0.55;
+	}
 	.stats {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));

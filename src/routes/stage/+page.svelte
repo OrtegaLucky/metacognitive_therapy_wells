@@ -7,6 +7,8 @@
 	let { data, form } = $props();
 	const n = $derived(data.profile.current_stage);
 	const b = $derived(data.blocks);
+	const items = $derived(data.unlock.items ?? []);
+	const doneCount = $derived(items.filter((i) => i.done).length);
 
 	// Озвучка описания этапа: по кускам, следующий кусок готовится, пока звучит текущий
 	const voice = createVoice();
@@ -38,120 +40,106 @@
 	onDestroy(stopRead);
 </script>
 
-<p class="muted small">Этап {n} из 11 · день {data.days + 1}</p>
+<p class="muted small" style="margin-bottom: 0">
+	Этап {n} из 11 · день {data.days + 1}{#if data.stage?.duration} · срок: {data.stage.duration}{/if}
+</p>
 <h1>{data.stage?.title ?? 'Этап'}</h1>
 
-<!-- 1. Чтение -->
+<!-- О чём этап -->
 <section class="card">
-	<h2 class="block"><span class="num">1</span> Что за этап</h2>
-	{#if data.stage?.goal}<p><b>Цель:</b> {data.stage.goal}</p>{/if}
-	{#if data.stage?.duration}<p><b>Срок:</b> {data.stage.duration}</p>{/if}
+	<h2 class="block">О чём этап</h2>
+	{#if data.stage?.goal}<p style="margin-top: 0">{data.stage.goal}</p>{/if}
 	{#if data.stage?.outcome}<p><b>К чему прийти:</b> {data.stage.outcome}</p>{/if}
-	{#if data.stage?.tasks?.length}
-		<p style="margin-bottom: 4px"><b>Что сделать:</b></p>
-		<ul class="tasks">
-			{#each data.stage.tasks as t}<li>{t}</li>{/each}
-		</ul>
-	{/if}
-	{#if data.speech.length}
-		<p>
-			<button type="button" class="secondary" onclick={read}>{reading ? '■ Остановить' : '▶ Озвучить описание'}</button>
-		</p>
-		{#if readError}<p class="error small">{readError}</p>{/if}
-	{/if}
+	<div class="row">
+		{#if data.speech.length}
+			<button type="button" class="secondary" onclick={read}>{reading ? '■ Остановить' : '▶ Послушать'}</button>
+		{/if}
+	</div>
+	{#if readError}<p class="error small">{readError}</p>{/if}
 	{#if data.html}
 		<details>
-			<summary><b>Полное описание этапа</b></summary>
+			<summary>Читать полностью</summary>
 			<!-- Тексты этапов — свои файлы из content/, не пользовательский ввод -->
 			<div class="text">{@html data.html}</div>
 		</details>
 	{/if}
 </section>
 
-<!-- 2. Упражнения этапа -->
+<!-- Задания этапа: условия перехода с галочками; как делать — подсказки ниже -->
 <section class="card">
-	<h2 class="block"><span class="num">2</span> Упражнения этапа</h2>
-	{#if b.toolsStage.length}
-		<ul class="links">
-			{#each b.toolsStage as t}<li><a href={t.href}>{t.label}</a> <span class="tag new">этап {n}</span></li>{/each}
-		</ul>
-	{:else}
-		<p class="muted small">Новых упражнений на этом этапе нет — продолжаются упражнения курса (блок 4).</p>
-	{/if}
-</section>
-
-<!-- 3. Эксперименты этапа -->
-<section class="card">
-	<h2 class="block"><span class="num">3</span> Эксперименты этапа</h2>
-	{#if b.expStage.length}
-		<ul class="links">
-			{#each b.expStage as k}
-				<li>
-					<a href="/experiments">{EXPERIMENT_KINDS[k].label}</a> <span class="tag new">этап {n}</span>
-					<span class="small muted"> · завершено на этапе: {data.expDone[k] ?? 0}</span>
+	<div class="head">
+		<h2 class="block">Задания этапа</h2>
+		{#if items.length}<span class="small muted">{doneCount} из {items.length}</span>{/if}
+	</div>
+	{#if items.length}
+		<ul class="checks">
+			{#each items as item}
+				<li class:ok={item.done}>
+					<span class="mark">{item.done ? '✓' : '○'}</span>
+					{#if item.link && !item.done}<a href={item.link}>{item.label}</a>{:else}<span>{item.label}</span>{/if}
 				</li>
 			{/each}
 		</ul>
-	{:else}
-		<p class="muted small">На этом этапе своих экспериментов нет.</p>
+	{:else if data.isLast}
+		<p class="muted small">Это этап поддержки: без условий и срока. Раз в неделю — проверка: GAD-7, переоценка убеждений и разбор.</p>
+	{/if}
+
+	{#if b.toolsStage.length || b.expStage.length}
+		<p class="sub">Новое на этом этапе</p>
+		<div class="chips">
+			{#each b.toolsStage as t}<a class="chip" href={t.href}>{t.label}</a>{/each}
+			{#each b.expStage as k}
+				<a class="chip" href="/experiments">{EXPERIMENT_KINDS[k].label}{#if data.expDone[k]} · {data.expDone[k]} ✓{/if}</a>
+			{/each}
+		</div>
+	{/if}
+
+	{#if data.stage?.tasks?.length}
+		<details>
+			<summary>Как выполнять</summary>
+			<ul class="tasks">
+				{#each data.stage.tasks as t}<li>{t}</li>{/each}
+			</ul>
+		</details>
 	{/if}
 </section>
 
-<!-- 4–5. Весь курс -->
-{#if b.toolsCourse.length || b.expCourse.length}
-	<section class="card">
-		<h2 class="block"><span class="num">4</span> Упражнения всего курса</h2>
-		{#if b.toolsCourse.length}
-			<ul class="links">
-				{#each b.toolsCourse as t}<li><a href={t.href}>{t.label}</a> <span class="tag">с этапа {t.fromStage}</span></li>{/each}
-			</ul>
-		{:else}
-			<p class="muted small">Появятся со следующего этапа.</p>
-		{/if}
-		<h2 class="block"><span class="num">5</span> Эксперименты всего курса</h2>
-		<ul class="links">
-			{#each b.expCourse as k}
-				<li><a href="/experiments">{EXPERIMENT_KINDS[k].label}</a> <span class="tag">{k === 'custom' ? 'всегда' : 'можно повторить'}</span></li>
-			{/each}
-		</ul>
-	</section>
-{/if}
+<!-- Разбор -->
+<section class="card">
+	<h2 class="block">Разбор</h2>
+	{#if data.review}
+		<div class="summary">
+			<p class="small muted" style="margin: 0">Итог этапа · {fmtDate(data.review.saved_at)}</p>
+			<p><b>Понял:</b> {data.review.learned}</p>
+			{#if data.review.still_hard}<p><b>Трудно:</b> {data.review.still_hard}</p>{/if}
+			{#if data.review.next_focus}<p><b>Дальше:</b> {data.review.next_focus}</p>{/if}
+			{#if data.review.ready_reason}
+				<p><b>Мнение модели:</b> {data.review.ready ? 'готовы к следующему этапу' : 'стоит задержаться'} — {data.review.ready_reason}
+					<span class="muted">Решение за вами.</span></p>
+			{/if}
+		</div>
+	{:else if items.some((i) => i.link === '/review') || data.isLast}
+		<p style="margin-top: 0"><a class="btn" href="/review">{data.isLast ? 'Разбор недели' : 'Разбор этапа с моделью'}</a></p>
+	{/if}
+	{#if !data.isLast}
+		<p class="small" style="margin-bottom: 0">
+			<a href="/review?kind=interim">Промежуточный разбор</a> — короткая проверка посреди этапа{#if data.sinceLast >= 7}; с прошлого разбора прошла неделя, самое время{/if}.
+		</p>
+	{/if}
+</section>
 
-<!-- 6. Фиксация результата -->
+<!-- Переход -->
 {#if !data.isLast}
 	<section class="card">
-		<h2 class="block"><span class="num">6</span> Итог этапа и переход</h2>
-		{#if data.unlock.hasRule}
-			<ul class="checks">
-				{#each data.unlock.items as item}
-					<li class:done={item.done}>
-						{item.done ? '✓' : '○'}
-						{#if item.link && !item.done}<a href={item.link}>{item.label}</a>{:else}{item.label}{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
-		{#if data.review}
-			<div class="summary">
-				<p class="small muted" style="margin: 0">Ваш итог этапа · {fmtDate(data.review.saved_at)}</p>
-				<p><b>Понял:</b> {data.review.learned}</p>
-				{#if data.review.still_hard}<p><b>Трудно:</b> {data.review.still_hard}</p>{/if}
-				{#if data.review.next_focus}<p><b>Дальше:</b> {data.review.next_focus}</p>{/if}
-				{#if data.review.ready_reason}<p><b>Мнение модели:</b> {data.review.ready ? "готовы к следующему этапу" : "стоит задержаться"} — {data.review.ready_reason} <span class="muted">Решение за вами.</span></p>{/if}
-			</div>
-		{:else if data.unlock.items?.some((i) => i.link === '/review')}
-			<p><a class="btn secondary" href="/review">Разбор этапа с моделью</a></p>
-		{/if}
-		<p class="small"><a href="/review?kind=interim">Промежуточный разбор</a> — короткая проверка посреди этапа{#if data.sinceLast >= 7}; с прошлого разбора прошла неделя, самое время{/if}.</p>
+		<h2 class="block">Переход на этап {n + 1}</h2>
 		{#if data.unlock.ok}
 			<form method="POST" action="?/advance">
 				<button type="submit" class="big">Перейти на этап {n + 1}</button>
 			</form>
 		{:else if data.unlock.hasRule}
-			<p class="muted small">Переход откроется, когда все пункты будут отмечены.</p>
+			<p class="muted small" style="margin-top: 0">Откроется, когда все задания этапа будут отмечены: сейчас {doneCount} из {items.length}.</p>
 		{/if}
-
-		<details style="margin-top: 12px">
+		<details>
 			<summary class="muted small">Перейти вручную</summary>
 			<form method="POST" action="?/force">
 				<label class="inline"><input type="checkbox" name="confirm" value="yes" /> Понимаю, что перехожу без выполнения условий</label>
@@ -162,72 +150,81 @@
 	</section>
 {/if}
 
-<details class="card">
-	<summary><b>Маршрут программы</b></summary>
-	<ol>
-		{#each data.route as s}
-			<li class:muted={s.number > n}>
-				{#if s.number === n}<b>{s.title}</b> — сейчас{:else}{s.title}{/if}
-			</li>
-		{/each}
-	</ol>
-	<p class="small muted" style="margin-bottom: 0">История:</p>
-	<ul class="small">
-		{#each data.history as h}
-			<li>Этап {h.stage}: с {fmtDate(h.started_at)}{h.manual ? ' (вручную)' : ''}</li>
-		{/each}
-	</ul>
-</details>
+<p class="small"><a href="/practice">Весь маршрут курса и история — в «Вся цепочка практики» ›</a></p>
 
 <style>
 	.block {
-		margin-top: 0;
+		margin: 0 0 8px;
+	}
+	.head {
 		display: flex;
-		align-items: center;
+		justify-content: space-between;
+		align-items: baseline;
 		gap: 8px;
 	}
-	.block:not(:first-child) {
-		margin-top: 1.2rem;
+	.checks {
+		list-style: none;
+		padding: 0;
+		margin: 4px 0;
 	}
-	.num {
-		display: inline-grid;
-		place-items: center;
-		width: 1.6em;
-		height: 1.6em;
-		border-radius: 50%;
-		background: var(--accent);
-		color: var(--bg);
-		font-size: 0.8em;
+	.checks li {
+		display: flex;
+		gap: 10px;
+		padding: 6px 0;
+		border-top: 1px solid var(--line);
 	}
-	.links,
+	.checks li:first-child {
+		border-top: none;
+	}
+	.mark {
+		color: var(--todo);
+		font-size: 1.1rem;
+		line-height: 1.3;
+		min-width: 1em;
+	}
+	.checks li.ok .mark {
+		color: var(--ok);
+	}
+	.checks li.ok span:last-child {
+		opacity: 0.6;
+	}
+	.sub {
+		margin: 14px 0 6px;
+		font-size: 0.85rem;
+		color: var(--muted);
+	}
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.chip {
+		padding: 6px 12px;
+		border-radius: 999px;
+		background: var(--tag-bg);
+		color: var(--tag-text);
+		text-decoration: none;
+		font-size: 0.9rem;
+	}
 	.tasks {
 		padding-left: 20px;
-		margin: 4px 0;
+		margin: 6px 0;
 		line-height: 1.6;
 	}
-	.tag {
-		font-size: 0.75rem;
-		padding: 1px 7px;
-		border-radius: 10px;
-		border: 1px solid var(--line);
-		color: var(--muted, inherit);
-		white-space: nowrap;
+	details {
+		margin-top: 10px;
 	}
-	.tag.new {
-		border-color: var(--accent);
-		color: var(--accent);
+	summary {
+		cursor: pointer;
 	}
 	.summary {
 		background: var(--bg);
 		border: 1px solid var(--line);
 		border-radius: 10px;
 		padding: 8px 12px;
-		margin: 10px 0;
+		margin: 0 0 10px;
 	}
 	.text {
 		margin-top: 8px;
-	}
-	summary {
-		cursor: pointer;
 	}
 </style>

@@ -1,4 +1,4 @@
-// Экран «Этап» по шести блокам: чтение, упражнения этапа, эксперименты этапа, всего курса, фиксация результата
+// Экран «Мой этап»: о чём этап, задания (условия перехода), разбор, переход. Маршрут курса и история — в «Вся цепочка».
 import { daysSinceReview } from '$lib/server/review.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -47,8 +47,6 @@ export function load() {
 		review: review && { ...JSON.parse(review.user_summary || '{}'), saved_at: review.saved_at },
 		unlock: checkUnlock(n),
 		sinceLast: daysSinceReview(n),
-		route: getStages().map((s) => ({ number: s.number, title: s.title })),
-		history: db.prepare('SELECT stage, started_at, manual FROM stage_history WHERE started_at >= ? ORDER BY id').all(profile.started_at),
 		isLast: n >= LAST_STAGE
 	};
 }

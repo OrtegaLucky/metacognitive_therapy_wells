@@ -1,9 +1,9 @@
 [Unit]
-Description=MCT: проверять напоминания каждые 5 минут
+Description=MCT: проверять напоминания каждую минуту
 
 [Timer]
-OnCalendar=*:0/5
-AccuracySec=30s
+OnCalendar=*:*:00
+AccuracySec=5s
 
 [Install]
 WantedBy=timers.target

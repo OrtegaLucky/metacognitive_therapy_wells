@@ -1,18 +1,19 @@
 <script>
-	// Голосовой ввод в любое текстовое поле: когда поле в фокусе, рядом с ним (снаружи, не поверх текста)
-	// появляется кнопка микрофона. Нажали — запись, нажали ещё раз — текст дописывается в поле.
-	// Поля с атрибутом data-novoice (у «Разговора» свой микрофон) пропускаются.
+	// Голосовой ввод во все текстовые поля: у каждого видимого поля всегда есть кнопка микрофона —
+	// снаружи, над полем у правого края (в строке подписи). Нажали — запись, ещё раз — текст дописывается в поле.
+	// Поля с атрибутом data-novoice (у «Разговора» и «Разбора» свой микрофон) пропускаются.
 	import { onMount } from 'svelte';
 	import { startRecording, transcribe } from '$lib/recorder.js';
 
 	const MAX_SEC = 120;
-	let target = $state(null);
-	let pos = $state({ top: 0, left: 0 });
+	let fields = $state([]); // [{ el, top, left }]
+	let active = $state(null); // поле, для которого идёт запись или распознавание
 	let mode = $state('idle'); // idle | starting | rec | busy
 	let sec = $state(0);
 	let error = $state('');
+	let errorEl = $state(null);
 	let recording = null;
-	let timer, hideTimer;
+	let timer;
 
 	const eligible = (el) =>
 		el instanceof HTMLElement &&
@@ -21,39 +22,39 @@
 		!el.disabled &&
 		(el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text', 'search', ''].includes(el.getAttribute('type') ?? '')));
 
-	// Кнопка снаружи поля: слева от него, если хватает места (широкий экран), иначе над полем у правого края.
-	// left — правый край кнопки (кнопка сдвинута на свою ширину влево), так при записи она растёт не на поле.
-	function place() {
-		if (!target?.isConnected) return;
-		const r = target.getBoundingClientRect();
-		if (r.left >= 56) pos = { top: r.top + window.scrollY, left: r.left + window.scrollX - 8 };
-		else pos = { top: r.top + window.scrollY - 38, left: r.right + window.scrollX };
+	function scan() {
+		const list = [];
+		for (const el of document.querySelectorAll('main textarea, main input')) {
+			if (!eligible(el) && el !== active) continue;
+			const r = el.getBoundingClientRect();
+			if (!r.width || !r.height) continue; // поле скрыто (например, в свёрнутом блоке)
+			list.push({ el, top: r.top + window.scrollY - 38, left: r.right + window.scrollX });
+		}
+		fields = list;
 	}
 
+	let raf = 0;
+	const schedule = () => {
+		if (!raf) raf = requestAnimationFrame(() => ((raf = 0), scan()));
+	};
+
 	onMount(() => {
-		const onIn = (e) => {
-			if (!eligible(e.target)) return;
-			clearTimeout(hideTimer);
-			if (target !== e.target && mode === 'idle') error = '';
-			if (mode === 'idle') target = e.target;
-			place();
-		};
-		const onOut = () => {
-			// Не прячем сразу: нажатие на кнопку на телефоне может снять фокус с поля
-			hideTimer = setTimeout(() => {
-				if (mode === 'idle' && !eligible(document.activeElement)) target = null;
-			}, 400);
-		};
-		const onMove = () => place();
-		document.addEventListener('focusin', onIn);
-		document.addEventListener('focusout', onOut);
-		window.addEventListener('resize', onMove);
-		document.addEventListener('scroll', onMove, true);
+		scan();
+		const main = document.querySelector('main') ?? document.body;
+		const mo = new MutationObserver(schedule);
+		mo.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'disabled', 'readonly', 'class', 'style', 'hidden'] });
+		const ro = new ResizeObserver(schedule);
+		ro.observe(document.body);
+		window.addEventListener('resize', schedule);
+		document.addEventListener('toggle', schedule, true);
+		const t = setInterval(schedule, 1500); // на случай сдвигов, которые наблюдатели не ловят
 		return () => {
-			document.removeEventListener('focusin', onIn);
-			document.removeEventListener('focusout', onOut);
-			window.removeEventListener('resize', onMove);
-			document.removeEventListener('scroll', onMove, true);
+			mo.disconnect();
+			ro.disconnect();
+			window.removeEventListener('resize', schedule);
+			document.removeEventListener('toggle', schedule, true);
+			clearInterval(t);
+			cancelAnimationFrame(raf);
 			recording?.stop();
 		};
 	});
@@ -64,16 +65,19 @@
 		el.dispatchEvent(new Event('input', { bubbles: true }));
 	}
 
-	async function toggle() {
+	async function toggle(el) {
 		error = '';
 		if (mode === 'rec') return stop();
-		if (mode !== 'idle' || !target) return;
+		if (mode !== 'idle') return;
+		active = el;
 		mode = 'starting';
 		try {
 			recording = await startRecording();
 		} catch (e) {
 			error = 'Не записалось: ' + e.message;
+			errorEl = el;
 			mode = 'idle';
+			active = null;
 			return;
 		}
 		mode = 'rec';
@@ -83,46 +87,47 @@
 
 	async function stop() {
 		clearInterval(timer);
-		const el = target;
+		const el = active;
 		mode = 'busy';
 		try {
 			const said = await transcribe(await recording.stop());
-			if (!said) error = 'Не расслышал — попробуйте ещё раз.';
-			else if (el?.isConnected) {
-				insert(el, said);
-				el.focus({ preventScroll: true });
-			}
+			if (!said) {
+				error = 'Не расслышал — попробуйте ещё раз.';
+				errorEl = el;
+			} else if (el?.isConnected) insert(el, said);
 		} catch (e) {
 			error = 'Не получилось распознать: ' + e.message;
+			errorEl = el;
 		} finally {
 			recording = null;
 			mode = 'idle';
-			place();
+			active = null;
+			schedule();
 		}
 	}
 </script>
 
-{#if target}
-	<div class="mic-wrap" style="top: {pos.top}px; left: {pos.left}px">
+{#each fields as f (f.el)}
+	<div class="mic-wrap" style="top: {f.top}px; left: {f.left}px">
 		<button
 			type="button"
 			class="mic"
-			class:on={mode === 'rec'}
-			aria-label={mode === 'rec' ? 'Остановить запись' : 'Сказать голосом'}
+			class:on={active === f.el && mode === 'rec'}
+			aria-label={active === f.el && mode === 'rec' ? 'Остановить запись' : 'Сказать голосом'}
 			onmousedown={(e) => e.preventDefault()}
-			onclick={toggle}
-			disabled={mode === 'starting' || mode === 'busy'}
+			onclick={() => toggle(f.el)}
+			disabled={(mode !== 'idle' && active !== f.el) || (active === f.el && (mode === 'starting' || mode === 'busy'))}
 		>
-			{#if mode === 'rec'}■ {sec}{:else if mode === 'busy' || mode === 'starting'}…{:else}🎤{/if}
+			{#if active === f.el && mode === 'rec'}■ {sec}{:else if active === f.el}…{:else}🎤{/if}
 		</button>
-		{#if error}<div class="err">{error}</div>{/if}
+		{#if error && errorEl === f.el}<div class="err">{error}</div>{/if}
 	</div>
-{/if}
+{/each}
 
 <style>
 	.mic-wrap {
 		position: absolute;
-		z-index: 30;
+		z-index: 15; /* ниже шапки с меню */
 		transform: translateX(-100%);
 	}
 	.mic {
@@ -134,8 +139,10 @@
 		background: var(--card);
 		color: var(--text);
 		font-size: 0.95rem;
-		box-shadow: 0 2px 6px rgb(0 0 0 / 0.2);
 		white-space: nowrap;
+	}
+	.mic:disabled {
+		opacity: 0.4;
 	}
 	.mic.on {
 		background: #c0392b;
@@ -153,5 +160,6 @@
 		padding: 6px 8px;
 		font-size: 0.85rem;
 		color: var(--danger, #c0392b);
+		z-index: 16;
 	}
 </style>

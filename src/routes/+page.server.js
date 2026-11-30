@@ -5,6 +5,7 @@ import { getStage } from '$lib/server/content.js';
 import { getProfile, checkUnlock, daysSince, stageStartedAt } from '$lib/server/stages.js';
 import { daysSinceReview } from '$lib/server/review.js';
 import { EXPERIMENT_KINDS } from '$lib/experiments.js';
+import { loadSchedules, firstTime } from '$lib/server/reminders.js';
 
 export function load({ url }) {
 	const db = getDb();
@@ -17,11 +18,12 @@ export function load({ url }) {
 	);
 	const enabled = stage?.journal_kinds_enabled ?? ['free'];
 	const t = (v) => (v ? `в ${v}` : '');
+	const sch = loadSchedules(db);
 
 	// Дела на сегодня: что ещё не сделано — сверху, сделанное — внизу с галочкой
 	const todo = [];
 	if (enabled.includes('att'))
-		todo.push({ label: 'Упражнение внимания', sub: today.att ? 'сделано' : [t(profile.reminder_att), '10–12 минут'].filter(Boolean).join(', '), href: '/exercises', done: !!today.att });
+		todo.push({ label: 'Упражнение внимания', sub: today.att ? 'сделано' : [t(firstTime(sch.att)), '10–12 минут'].filter(Boolean).join(', '), href: '/exercises', done: !!today.att });
 	for (const e of db.prepare('SELECT id, kind FROM experiments WHERE completed_at IS NULL ORDER BY created_at').all())
 		todo.push({ label: `Эксперимент: ${EXPERIMENT_KINDS[e.kind]?.label ?? e.kind}`, sub: 'записать, как прошёл день', href: '/experiments', done: false });
 	const stageExp = (stage?.experiments_enabled ?? []).filter((k) => k !== 'custom');
@@ -32,7 +34,7 @@ export function load({ url }) {
 	if (enabled.includes('problem'))
 		todo.push({ label: 'Решение или беспокойство?', sub: today.problem ? `сегодня: ${today.problem}` : 'когда накатит тревожная мысль', href: '/problem', done: false });
 	if (enabled.includes('worry_window'))
-		todo.push({ label: 'Вечернее окно', sub: today.worry_window ? 'сделано' : [t(profile.reminder_worry_window), '15 минут'].filter(Boolean).join(', '), href: '/window', done: !!today.worry_window });
+		todo.push({ label: 'Вечернее окно', sub: today.worry_window ? 'сделано' : [t(firstTime(sch.worry_window)), '15 минут'].filter(Boolean).join(', '), href: '/window', done: !!today.worry_window });
 	const since = daysSinceReview(n);
 	if (n >= 2 && n <= 10 && since >= 7)
 		todo.push({ label: 'Промежуточный разбор', sub: `прошло дней с прошлого разбора: ${since}`, href: '/review?kind=interim', done: false });

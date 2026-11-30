@@ -1,33 +1,50 @@
-// Отправка сообщения ботом Telegram (SPEC 8). Без $env — модуль используют и приложение, и scripts/remind.js.
+// Бот Telegram (SPEC 8). Без $env — модуль используют и приложение, и scripts/remind.js.
 // Токен в журнал не попадает: в ошибке только код ответа и описание от Telegram.
 
-export async function sendTelegram(token, chatId, text) {
+async function call(token, method, body) {
 	if (!token) throw new Error('не задан TELEGRAM_BOT_TOKEN');
-	if (!chatId) throw new Error('не указан Telegram chat id в настройках');
 	let res;
 	try {
-		res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+		res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+			body: JSON.stringify(body),
 			signal: AbortSignal.timeout(15_000)
 		});
 	} catch {
 		throw new Error('Telegram недоступен с сервера');
 	}
-	const body = await res.json().catch(() => ({}));
-	if (!res.ok || !body.ok) {
-		const d = String(body.description ?? '');
+	const out = await res.json().catch(() => ({}));
+	if (!res.ok || !out.ok) {
+		const d = String(out.description ?? '');
 		if (res.status === 401) throw new Error('неверный токен бота');
 		if (/chat not found|bot can't initiate|blocked/i.test(d)) throw new Error('бот не может вам написать — откройте бота и нажмите «Start»');
 		throw new Error(`Telegram ответил ${res.status}: ${d.slice(0, 120)}`);
 	}
+	return out.result;
 }
 
-/** Тексты напоминаний. Ссылка ведёт сразу на нужный экран. */
-export function reminderText(kind, origin) {
+/** Сообщение; buttons — [{ text, data }] — кнопки под сообщением, каждая в своей строке. */
+export async function sendTelegram(token, chatId, text, buttons = []) {
+	if (!chatId) throw new Error('не указан Telegram chat id в настройках');
+	const body = { chat_id: chatId, text, disable_web_page_preview: true };
+	if (buttons.length) body.reply_markup = { inline_keyboard: buttons.map((b) => [{ text: b.text, callback_data: b.data }]) };
+	return call(token, 'sendMessage', body);
+}
+
+/** Нажатия на кнопки с прошлого раза. offset — номер следующего обновления. */
+export const getUpdates = (token, offset) => call(token, 'getUpdates', { offset, timeout: 0, allowed_updates: ['callback_query'] });
+export const answerCallback = (token, id, text) => call(token, 'answerCallbackQuery', { callback_query_id: id, text });
+export const editText = (token, chatId, messageId, text) =>
+	call(token, 'editMessageText', { chat_id: chatId, message_id: messageId, text, disable_web_page_preview: true });
+
+/** Тексты напоминаний. Ссылка ведёт сразу на нужный экран. ctx: { triggersToday }. */
+export function reminderText(kind, origin, ctx = {}) {
+	if (kind === 'trigger')
+		return `Был триггер? Скажите себе «подумаю об этом вечером» и отметьте.${ctx.triggersToday ? `\nСегодня отмечено: ${ctx.triggersToday}.` : ''}\n${origin}/`;
 	if (kind === 'worry_window') return `Время вечернего окна. Хочется ли ещё беспокоиться о том, что вы отложили днём?\n${origin}/window`;
 	if (kind === 'att') return `Пара минут на упражнение: понаблюдать за мыслями со стороны.\n${origin}/exercises`;
+	if (kind === 'experiment') return `Эксперимент: отметьте, как прошёл день.\n${origin}/experiments`;
 	if (kind === 'interim')
 		return `Пора на промежуточный разбор: 3–5 вопросов о том, как прошла неделя, и переоценка убеждений.\n${origin}/review?kind=interim`;
 	if (kind === 'weekly') return `Время еженедельной проверки: GAD-7, переоценка убеждений и разбор с моделью.\n${origin}/review`;

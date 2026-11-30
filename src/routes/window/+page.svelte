@@ -85,7 +85,7 @@
 	</div>
 {:else}
 	<p class="muted small">
-		Ваше окно — {data.time}{#if !data.timeSet} (можно поменять в <a href="/settings">настройках</a>){/if}.
+		Ваше окно — {data.time}{#if !data.timeSet} (можно поменять в <a href="/settings/reminders">напоминаниях</a>){/if}.
 	</p>
 
 	<div class="card">

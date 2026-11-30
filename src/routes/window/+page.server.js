@@ -2,10 +2,11 @@
 import { fail } from '@sveltejs/kit';
 import { getDb, now } from '$lib/server/db.js';
 import { getProfile } from '$lib/server/stages.js';
+import { loadSchedules, firstTime } from '$lib/server/reminders.js';
 
 export function load() {
 	const db = getDb();
-	const profile = getProfile();
+	const worryAt = firstTime(loadSchedules(db).worry_window);
 	// Триггеры с последнего окна, но не старше суток
 	const lastWindow = db
 		.prepare("SELECT created_at FROM journal_entries WHERE kind = 'worry_window' ORDER BY created_at DESC LIMIT 1")
@@ -17,8 +18,8 @@ export function load() {
 		.all(since)
 		.map((e) => ({ created_at: e.created_at, ...JSON.parse(e.payload) }));
 	return {
-		time: profile.reminder_worry_window || '18:00',
-		timeSet: !!profile.reminder_worry_window,
+		time: worryAt || '18:00',
+		timeSet: !!worryAt,
 		triggers,
 		doneRecently: !!lastWindow && lastWindow > new Date(Date.now() - 12 * 3600_000).toISOString()
 	};

@@ -6,30 +6,24 @@
 
 <h1>Настройки</h1>
 
+<a class="card rem" href="/settings/reminders">
+	<b>Напоминания ›</b>
+	<ul class="small">
+		{#each data.reminders as r}<li>{r.label}: <span class="muted">{r.summary}</span></li>{/each}
+	</ul>
+</a>
+
 <form method="POST" action="?/save" class="card">
-	<label for="w">Вечернее окно для беспокойства</label>
-	<input id="w" name="reminder_worry_window" type="time" value={data.profile.reminder_worry_window ?? ''} />
-
-	<label for="a">Упражнение на внимание, необязательно</label>
-	<input id="a" name="reminder_att" type="time" value={data.profile.reminder_att ?? ''} />
-
-	<label for="r">Еженедельный обзор</label>
-	<input id="r" name="reminder_weekly_review" type="text" placeholder="По умолчанию: вс 19:00 («-» — не напоминать)" value={data.profile.reminder_weekly_review ?? ''} />
-
 	<label for="c">Telegram chat id</label>
 	<input id="c" name="telegram_chat_id" type="text" inputmode="numeric" value={data.profile.telegram_chat_id ?? ''} />
-	<p class="small muted">
-		Бот присылает ссылку на вечернее окно и на упражнение в указанное время (с этапа 2).
-		Чтобы бот мог написать, откройте его в Telegram и нажмите «Start».
-	</p>
-
+	<p class="small muted">Чтобы бот мог написать, откройте его в Telegram и нажмите «Start».</p>
 	{#if form?.error}<p class="error">{form.error}</p>{/if}
 	<p><button type="submit">Сохранить</button></p>
 	{#if form?.saved}<p class="done">Сохранено.</p>{/if}
 </form>
 
 <form method="POST" action="?/telegram" class="card">
-	<p style="margin-top: 0"><b>Напоминания в Telegram</b></p>
+	<p style="margin-top: 0"><b>Проверка бота</b></p>
 	{#if data.botReady}
 		<p class="small muted">Бот подключён. Проверьте, что сообщение доходит.</p>
 		<button type="submit" class="secondary">Отправить проверочное сообщение</button>
@@ -41,3 +35,15 @@
 </form>
 
 <p class="small muted">Начало программы: {fmtDate(data.profile.started_at)}</p>
+
+<style>
+	.rem {
+		display: block;
+		text-decoration: none;
+		color: var(--text);
+	}
+	.rem ul {
+		margin: 6px 0 0;
+		padding-left: 18px;
+	}
+</style>

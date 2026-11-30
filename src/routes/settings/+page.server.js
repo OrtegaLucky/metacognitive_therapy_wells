@@ -1,32 +1,26 @@
-// Настройки: время напоминаний, Telegram chat id, проверка бота
+// Настройки: Telegram chat id, проверка бота; расписания напоминаний — на отдельном экране /settings/reminders
 import { fail } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import { getDb } from '$lib/server/db.js';
 import { getProfile } from '$lib/server/stages.js';
 import { sendTelegram } from '$lib/server/telegram.js';
-
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+import { ACTIVITIES, loadSchedules, describe } from '$lib/server/reminders.js';
 
 export function load() {
-	return { profile: getProfile(), botReady: !!env.TELEGRAM_BOT_TOKEN };
+	const sch = loadSchedules(getDb());
+	return {
+		profile: getProfile(),
+		botReady: !!env.TELEGRAM_BOT_TOKEN,
+		reminders: Object.entries(ACTIVITIES).map(([id, a]) => ({ label: a.label, summary: describe(sch[id]) }))
+	};
 }
 
 export const actions = {
 	save: async ({ request }) => {
 		const fd = await request.formData();
-		const t = (n) => String(fd.get(n) ?? '').trim();
-		const worry = t('reminder_worry_window');
-		const att = t('reminder_att');
-		const weekly = t('reminder_weekly_review').slice(0, 40);
-		const chat = t('telegram_chat_id');
-		if (worry && !TIME.test(worry)) return fail(400, { error: 'Время вечернего окна — в формате ЧЧ:ММ.' });
-		if (att && !TIME.test(att)) return fail(400, { error: 'Время ATT — в формате ЧЧ:ММ.' });
+		const chat = String(fd.get('telegram_chat_id') ?? '').trim();
 		if (chat && !/^-?\d{1,20}$/.test(chat)) return fail(400, { error: 'Telegram chat id — только цифры.' });
-		getDb()
-			.prepare(
-				'UPDATE profile SET reminder_worry_window = ?, reminder_att = ?, reminder_weekly_review = ?, telegram_chat_id = ? WHERE id = 1'
-			)
-			.run(worry || null, att || null, weekly || null, chat || null);
+		getDb().prepare('UPDATE profile SET telegram_chat_id = ? WHERE id = 1').run(chat || null);
 		return { saved: true };
 	},
 	telegram: async () => {

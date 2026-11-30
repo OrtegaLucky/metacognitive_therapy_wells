@@ -1,6 +1,7 @@
 // Файл для календаря: ежедневное напоминание о вечернем окне (и об упражнении, если задано время).
 // На iPhone открывается «Календарь» с предложением добавить события — без серверов и ботов.
-import { getProfile } from '$lib/server/stages.js';
+import { getDb } from '$lib/server/db.js';
+import { loadSchedules, firstTime } from '$lib/server/reminders.js';
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -26,9 +27,10 @@ function event(uid, date, time, minutes, summary, link) {
 }
 
 export function GET({ url }) {
-	const p = getProfile();
+	const sch = loadSchedules(getDb());
+	const att = firstTime(sch.att);
 	const date = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Moscow' }).replace(/-/g, '');
-	const worry = TIME.test(p.reminder_worry_window ?? '') ? p.reminder_worry_window : '18:00';
+	const worry = firstTime(sch.worry_window) ?? '18:00';
 	const lines = [
 		'BEGIN:VCALENDAR',
 		'VERSION:2.0',
@@ -45,8 +47,8 @@ export function GET({ url }) {
 		'END:VTIMEZONE',
 		...event('worry-window', date, worry, 15, 'Окно для беспокойства', url.origin + '/window')
 	];
-	if (TIME.test(p.reminder_att ?? '')) {
-		lines.push(...event('exercise', date, p.reminder_att, 5, 'Упражнение на внимание', url.origin + '/exercises'));
+	if (att) {
+		lines.push(...event('exercise', date, att, 5, 'Упражнение на внимание', url.origin + '/exercises'));
 	}
 	lines.push('END:VCALENDAR');
 	return new Response(lines.join('\r\n') + '\r\n', {

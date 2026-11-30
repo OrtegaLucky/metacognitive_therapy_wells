@@ -2,6 +2,8 @@
 	import { JOURNAL_KINDS, EXERCISES, fmtDate } from '$lib/labels.js';
 
 	let { data, form } = $props();
+	// Форма ручной записи раскрыта, если сюда пришли по ссылке «отметить …» (?new=…) или была ошибка
+	const addOpen = $derived(!!form?.error || data.addOpen);
 	let kind = $state(data.newKind);
 	$effect(() => {
 		kind = data.newKind;
@@ -23,8 +25,12 @@
 </script>
 
 <h1>Дневник</h1>
+<p class="lead">Всё, что вы отмечали в приложении, по дням. Запись вручную — если забыли отметить вовремя.</p>
+{#if data.added}<p class="done">Записано.</p>{/if}
 
-<form method="POST" action="?/add" class="card">
+<details class="card add" open={addOpen}>
+<summary>+ Записать вручную</summary>
+<form method="POST" action="?/add">
 	<input type="hidden" name="back" value={data.back} />
 	<label for="kind">Что записать</label>
 	<select id="kind" name="kind" bind:value={kind}>
@@ -53,8 +59,8 @@
 
 	{#if form?.error}<p class="error">{form.error}</p>{/if}
 	<p><button type="submit" class="big">Сохранить</button></p>
-	{#if data.added}<p class="done">Записано.</p>{/if}
 </form>
+</details>
 
 <form method="GET" class="row">
 	<select name="kind" style="flex: 1">

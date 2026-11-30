@@ -49,7 +49,7 @@ export function checkUnlock(stageNumber) {
 	if (rule.requires_formulation) {
 		const f = db.prepare('SELECT * FROM formulation WHERE id = 1').get();
 		const done = [f.trigger_examples, f.worry_chain, f.type2_worry].every((v) => v && v.trim());
-		items.push({ label: 'Концептуализация заполнена: триггеры, цепочка беспокойства, беспокойство о беспокойстве', done, link: '/formulation' });
+		items.push({ label: 'Схема беспокойства заполнена: триггеры, цепочка беспокойства, беспокойство о беспокойстве', done, link: '/formulation' });
 	}
 
 	if (rule.min_beliefs_per_type) {

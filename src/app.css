@@ -93,6 +93,15 @@ table { width: 100%; border-collapse: collapse; }
 td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
 blockquote { margin: 1rem 0; padding: 8px 12px; border-left: 3px solid var(--line); color: var(--muted); }
 
+/* Образец экрана: заголовок → одна строка «зачем» (.lead) → главное действие → история ниже (details.history).
+   Редкие формы — details.add: заголовок выглядит как «+ …», поля открываются по нажатию (или кнопкой микрофона). */
+.lead { color: var(--muted); font-size: 0.95rem; margin: 0 0 12px; }
+details > summary { cursor: pointer; }
+details.add > summary, details.history > summary { color: var(--accent2); font-weight: 600; }
+details.add[open] > summary { margin-bottom: 4px; }
+details.history { margin: 1.5rem 0 0; }
+details.history > summary { font-size: 1.1rem; padding: 6px 0; }
+
 /* Метка «этап N / весь курс» у упражнений и экспериментов */
 .tag { font-size: 0.75rem; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); white-space: nowrap; font-weight: normal; }
 .tag.new { border-color: var(--tag-bg); background: var(--tag-bg); color: var(--tag-text); }

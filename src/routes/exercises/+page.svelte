@@ -144,13 +144,14 @@
 	});
 </script>
 
+<h1>Упражнения</h1>
 {#if form?.saved}
 	<div class="card">
 		<p class="done">Записано в дневник.</p>
 		<p><a href="/" class="btn big">На главную</a> <a href="/exercises" class="btn secondary" data-sveltekit-reload>Ещё раз</a></p>
 	</div>
 {:else if phase === 'setup'}
-	<p class="muted small">Пара минут в день. Сегодня упражнений: {data.today}.</p>
+	<p class="lead">Тренировка внимания: пара минут в день. Сегодня сделано: {data.today}.</p>
 	<div class="card">
 		{#each available as [id, ex]}
 			<label class="inline option">

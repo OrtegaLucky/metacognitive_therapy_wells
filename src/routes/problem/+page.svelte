@@ -7,10 +7,7 @@
 </script>
 
 <h1>Решение или беспокойство?</h1>
-<p class="muted small">
-	Беспокойство — это прокручивание «а что если…», у которого нет конца. Решение задачи — конкретный шаг, который можно
-	сделать. Когда ловите себя на беспокойстве, разберите его здесь.
-</p>
+<p class="lead">Есть конкретный шаг — это задача, делайте. Нет, только «а что если…» — это беспокойство, отложите до окна.</p>
 
 <form method="POST" action="?/add" class="card" use:enhance={() => async ({ update }) => { await update(); actionable = ''; }}>
 	<label for="worry">О чём беспокоюсь</label>
@@ -52,11 +49,13 @@
 {/if}
 
 {#if data.history.length}
-	<h2>Раньше</h2>
-	{#each data.history as i (i.id)}
-		<div class="card small">
-			<span class="muted">{fmtDate(i.created_at)}</span> · «{i.worry}» —
-			{#if i.actionable}шаг: {i.step} ✓{#if i.result} ({i.result}){/if}{:else}беспокойство, отложил{/if}
-		</div>
-	{/each}
+	<details class="history">
+		<summary>Раньше · {data.history.length}</summary>
+		{#each data.history as i (i.id)}
+			<div class="card small">
+				<span class="muted">{fmtDate(i.created_at)}</span> · «{i.worry}» —
+				{#if i.actionable}шаг: {i.step} ✓{#if i.result} ({i.result}){/if}{:else}беспокойство, отложил{/if}
+			</div>
+		{/each}
+	</details>
 {/if}

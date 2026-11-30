@@ -33,14 +33,16 @@
 		const seen = new Set();
 		for (const el of document.querySelectorAll('main textarea, main input')) {
 			if (!isTextField(el) && el !== active) continue;
+			// Свёрнутый блок проверяем первым: Chrome отдаёт у скрытого в нём поля «настоящие» размеры,
+			// и без этой проверки кнопка встаёт поверх чужого содержимого
+			const d = el.closest('details:not([open])');
 			const r = el.getBoundingClientRect();
-			if (visible(r)) {
-				list.push({ el, top: r.top + window.scrollY - 38, left: r.right + window.scrollX });
+			if (!d) {
+				if (visible(r)) list.push({ el, top: r.top + window.scrollY - 38, left: r.right + window.scrollX });
 				continue;
 			}
 			// Спрятано в свёрнутом блоке: одна кнопка на блок, в строке его заголовка
-			const d = el.closest('details:not([open])');
-			const s = d?.querySelector(':scope > summary');
+			const s = d.querySelector(':scope > summary');
 			if (!s || seen.has(d)) continue;
 			const sr = s.getBoundingClientRect();
 			if (!visible(sr)) continue;

@@ -14,7 +14,7 @@
 </script>
 
 <h1>Убеждения о беспокойстве</h1>
-<p class="muted">Насколько вы верите в каждое прямо сейчас, от 0 до 100%. Главная цель метода — чтобы эти цифры снижались.</p>
+<p class="lead">Насколько верите в каждое сейчас, 0–100%. Цель метода — чтобы эти цифры снижались.</p>
 {#if form?.error && !form?.qid}<p class="error">{form.error}</p>{/if}
 
 {#each data.groups as g}
@@ -67,8 +67,8 @@
 		</div>
 	{/each}
 
-	<details class="card" open={!g.items.length || form?.type === g.id}>
-		<summary>Добавить убеждение «{g.label}»</summary>
+	<details class="card add" open={!g.items.length || form?.type === g.id}>
+		<summary>+ Добавить убеждение</summary>
 		<form method="POST" action="?/add">
 			<input type="hidden" name="type" value={g.id} />
 			<label for="text-{g.id}">Формулировка своими словами</label>

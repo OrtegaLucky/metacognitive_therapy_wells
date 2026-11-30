@@ -73,6 +73,7 @@
 	}
 </script>
 
+<h1>Вечернее окно</h1>
 {#if form?.saved}
 	<div class="card">
 		<p class="done">Окно отмечено.</p>
@@ -84,8 +85,8 @@
 		<p><a href="/" class="btn big">На главную</a></p>
 	</div>
 {:else}
-	<p class="muted small">
-		Ваше окно — {data.time}{#if !data.timeSet} (можно поменять в <a href="/settings/reminders">напоминаниях</a>){/if}.
+	<p class="lead">
+		15 минут, чтобы побеспокоиться о том, что отложили днём. Ваше окно — {data.time}{#if !data.timeSet} (поменять — в <a href="/settings/reminders">напоминаниях</a>){/if}.
 	</p>
 
 	<div class="card">

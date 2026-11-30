@@ -41,6 +41,7 @@ export function load({ url }) {
 		enabled,
 		filter: { kind, stage },
 		newKind: enabled.includes(newKind) ? newKind : enabled[0],
+		addOpen: url.searchParams.has('new'),
 		back: safeBack(url.searchParams.get('back')),
 		added: url.searchParams.has('added')
 	};

@@ -22,7 +22,8 @@
 
 	let pending = $state(null); // какая кнопка сейчас ждёт ответа
 	// Раскрыт ли блок «Новый эксперимент»: своё состояние, чтобы он не сворачивался при выборе в списке
-	let newOpen = $state(!data.experiments.length);
+	// Свёрнут, пока есть незавершённые эксперименты: главное тогда — довести их
+	let newOpen = $state(!data.experiments.some((e) => !e.completed_at));
 
 	const withPending = (name) => () => {
 		pending = name;
@@ -35,13 +36,10 @@
 </script>
 
 <h1>Эксперименты</h1>
-<p class="muted small">
-	Проверка убеждений о беспокойстве на опыте. Сначала прогноз — что, по-вашему, случится. Потом эксперимент, результат и
-	ваш собственный вывод. Модель только задаёт вопросы, вывод пишете вы.
-</p>
+<p class="lead">Проверка убеждения на опыте: прогноз → эксперимент → что произошло → ваш вывод.</p>
 
-<details class="card" bind:open={newOpen}>
-	<summary><b>Новый эксперимент</b></summary>
+<details class="card add" bind:open={newOpen}>
+	<summary>+ Новый эксперимент</summary>
 	<form method="POST" action="?/create" use:enhance={withPending('create')}>
 		<label for="kind">Вид</label>
 		<select id="kind" name="kind" bind:value={kind}>
@@ -124,7 +122,8 @@
 {/each}
 
 {#if done.length}
-	<h2>Завершённые</h2>
+	<details class="history">
+	<summary>Завершённые · {done.length}</summary>
 	{#each done as e (e.id)}
 		<details class="card">
 			<summary>
@@ -144,6 +143,7 @@
 			<p class="small"><b>Мой вывод:</b> {e.conclusion}</p>
 		</details>
 	{/each}
+	</details>
 {/if}
 
 <style>

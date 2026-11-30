@@ -1,17 +1,24 @@
-// Настройки: Telegram chat id, проверка бота; расписания напоминаний — на отдельном экране /settings/reminders
-import { fail } from '@sveltejs/kit';
+// Настройки: текущая практика (цепочка, перезапуск), напоминания, Telegram chat id, проверка бота
+import { fail, redirect } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import { getDb } from '$lib/server/db.js';
-import { getProfile } from '$lib/server/stages.js';
+import { getProfile, daysSince } from '$lib/server/stages.js';
 import { sendTelegram } from '$lib/server/telegram.js';
-import { ACTIVITIES, loadSchedules, describe } from '$lib/server/reminders.js';
+import { ACTIVITIES, describe } from '$lib/reminder-rules.js';
+import { loadRules } from '$lib/server/reminders.js';
+import { currentRun, listRuns, restartPractice } from '$lib/server/practice.js';
 
 export function load() {
-	const sch = loadSchedules(getDb());
+	const p = getProfile();
+	const run = currentRun();
+	const runs = listRuns();
 	return {
-		profile: getProfile(),
+		profile: p,
 		botReady: !!env.TELEGRAM_BOT_TOKEN,
-		reminders: Object.entries(ACTIVITIES).map(([id, a]) => ({ label: a.label, summary: describe(sch[id]) }))
+		reminders: loadRules(getDb())
+			.filter((r) => r.enabled)
+			.map((r) => ({ label: ACTIVITIES[r.activity].label, summary: describe(r) })),
+		practice: { number: runs.length, started_at: run.started_at, days: daysSince(run.started_at) + 1, stage: p.current_stage, past: runs.length - 1 }
 	};
 }
 
@@ -30,5 +37,11 @@ export const actions = {
 		} catch (e) {
 			return fail(400, { tgError: 'Не отправилось: ' + e.message });
 		}
+	},
+	restart: async ({ request }) => {
+		const fd = await request.formData();
+		if (fd.get('confirm') !== 'yes') return fail(400, { restartError: 'Отметьте, что понимаете, что практика начнётся заново.' });
+		restartPractice();
+		redirect(303, '/?restarted=1');
 	}
 };

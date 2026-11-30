@@ -1,10 +1,11 @@
 // Шкала GAD-7
+import { runStart } from '$lib/server/stages.js';
 import { fail, redirect } from '@sveltejs/kit';
 import { getDb, now } from '$lib/server/db.js';
 
 export function load() {
 	return {
-		results: getDb().prepare("SELECT id, taken_at, total FROM scales WHERE kind = 'gad7' ORDER BY taken_at DESC").all()
+		results: getDb().prepare("SELECT id, taken_at, total FROM scales WHERE kind = 'gad7' AND taken_at >= ? ORDER BY taken_at DESC").all(runStart())
 	};
 }
 

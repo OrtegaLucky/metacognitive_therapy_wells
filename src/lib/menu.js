@@ -30,7 +30,13 @@ export function menuSections(stage, expFrom = 3) {
 				{ href: '/plan', label: 'Мой план', from: 9 }
 			]
 		},
-		{ title: 'История', href: '/diary', note: 'дневник: все записи', items: [] }
+		{
+			title: 'История',
+			items: [
+				{ href: '/diary', label: 'Дневник', from: 1 },
+				{ href: '/practice', label: 'Вся цепочка практики', from: 1 }
+			]
+		}
 	];
 }
 

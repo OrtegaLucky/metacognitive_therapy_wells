@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getDb, now } from '$lib/server/db.js';
 import { getStage } from '$lib/server/content.js';
-import { getProfile, stageStartedAt, checkUnlock, daysSince } from '$lib/server/stages.js';
+import { getProfile, stageStartedAt, checkUnlock, daysSince, runStart } from '$lib/server/stages.js';
 import { chatJson, modelLabel } from '$lib/server/llm.js';
 import { BELIEF_LABEL, JOURNAL_KINDS, RATING_CONTEXT, EXERCISES } from '$lib/labels.js';
 import { EXPERIMENT_KINDS } from '$lib/experiments.js';
@@ -31,7 +31,7 @@ const parse = (s, d = null) => {
 	}
 };
 
-function entryText(kind, p) {
+export function entryText(kind, p) {
 	if (kind === 'trigger') return `${p.postponed ? 'отложил' : 'не получилось отложить'}${p.note ? ': ' + cut(p.note) : ''}`;
 	if (kind === 'worry_window') return `${p.wanted_to_worry ? 'захотелось беспокоиться' : 'желания не было'}, ${p.minutes_used ?? 0} мин${p.note ? ': ' + cut(p.note) : ''}`;
 	if (kind === 'att') return `${EXERCISES[p.exercise]?.label ?? 'упражнение'}, ${p.minutes ?? '?'} мин${p.note ? ': ' + cut(p.note) : ''}`;
@@ -51,9 +51,9 @@ export function stageData(stage) {
 	const unlock = checkUnlock(stage);
 	if (unlock.hasRule) out.push('Условия перехода:\n' + unlock.items.map((i) => `- ${i.done ? '✓' : '○'} ${i.label}`).join('\n'));
 
-	const counts = db.prepare('SELECT kind, count(*) AS c FROM journal_entries WHERE stage = ? GROUP BY kind').all(stage);
+	const counts = db.prepare('SELECT kind, count(*) AS c FROM journal_entries WHERE stage = ? AND created_at >= ? GROUP BY kind').all(stage, started);
 	if (counts.length) out.push('Записей в дневнике на этапе: ' + counts.map((c) => `${JOURNAL_KINDS[c.kind] ?? c.kind} — ${c.c}`).join(', ') + '.');
-	const entries = db.prepare('SELECT created_at, kind, payload FROM journal_entries WHERE stage = ? ORDER BY created_at DESC LIMIT 30').all(stage);
+	const entries = db.prepare('SELECT created_at, kind, payload FROM journal_entries WHERE stage = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 30').all(stage, started);
 	if (entries.length)
 		out.push(
 			'Последние записи:\n' +
@@ -64,8 +64,8 @@ export function stageData(stage) {
 		);
 
 	const exps = db
-		.prepare('SELECT e.*, b.text AS belief_text FROM experiments e LEFT JOIN beliefs b ON b.id = e.belief_id WHERE e.stage = ? ORDER BY e.created_at')
-		.all(stage);
+		.prepare('SELECT e.*, b.text AS belief_text FROM experiments e LEFT JOIN beliefs b ON b.id = e.belief_id WHERE e.stage = ? AND e.created_at >= ? ORDER BY e.created_at')
+		.all(stage, started);
 	for (const e of exps)
 		out.push(
 			[
@@ -101,7 +101,7 @@ export function stageData(stage) {
 					.join('\n')
 		);
 	}
-	const gad = db.prepare("SELECT taken_at, total FROM scales WHERE kind = 'gad7' ORDER BY taken_at").all();
+	const gad = db.prepare("SELECT taken_at, total FROM scales WHERE kind = 'gad7' AND taken_at >= ? ORDER BY taken_at").all(runStart());
 	if (gad.length) out.push('GAD-7 (0–21): ' + gad.map((g) => `${g.total} (${day(g.taken_at)})`).join(' → '));
 
 	const plan = db.prepare('SELECT * FROM plan WHERE id = 1').get();
@@ -118,12 +118,12 @@ export function stageData(stage) {
 				.join('\n')
 		);
 
-	const prev = db.prepare("SELECT stage, user_summary FROM stage_reviews WHERE saved_at IS NOT NULL AND kind = 'stage' AND stage < ? ORDER BY stage, id").all(stage);
+	const prev = db.prepare("SELECT stage, user_summary FROM stage_reviews WHERE saved_at IS NOT NULL AND kind = 'stage' AND stage < ? AND saved_at >= ? ORDER BY stage, id").all(stage, runStart());
 	for (const r of prev) {
 		const u = parse(r.user_summary, {});
 		out.push(`Итог этапа ${r.stage}: понял — ${cut(u.learned)}; трудно — ${cut(u.still_hard)}; дальше — ${cut(u.next_focus)}`);
 	}
-	const mids = db.prepare("SELECT saved_at, user_summary FROM stage_reviews WHERE saved_at IS NOT NULL AND kind = 'interim' AND stage = ? ORDER BY id").all(stage);
+	const mids = db.prepare("SELECT saved_at, user_summary FROM stage_reviews WHERE saved_at IS NOT NULL AND kind = 'interim' AND stage = ? AND saved_at >= ? ORDER BY id").all(stage, started);
 	for (const r of mids) {
 		const u = parse(r.user_summary, {});
 		out.push(`Промежуточный разбор ${day(r.saved_at)}: понял — ${cut(u.learned)}; трудно — ${cut(u.still_hard)}; дальше — ${cut(u.next_focus)}`);
@@ -143,17 +143,17 @@ const rowToReview = (r) => r && { ...r, messages: parse(r.messages, []), model_s
 /** Незавершённый разбор текущего этапа этого вида или null. */
 export function openReview(stage, kind = 'stage') {
 	return rowToReview(
-		getDb().prepare('SELECT * FROM stage_reviews WHERE stage = ? AND kind = ? AND saved_at IS NULL ORDER BY id DESC LIMIT 1').get(stage, kind)
+		getDb().prepare('SELECT * FROM stage_reviews WHERE stage = ? AND kind = ? AND saved_at IS NULL AND started_at >= ? ORDER BY id DESC LIMIT 1').get(stage, kind, stageStartedAt(stage))
 	);
 }
 
 export function savedReviews() {
-	return getDb().prepare('SELECT * FROM stage_reviews WHERE saved_at IS NOT NULL ORDER BY id DESC').all().map(rowToReview);
+	return getDb().prepare('SELECT * FROM stage_reviews WHERE saved_at >= ? ORDER BY id DESC').all(runStart()).map(rowToReview);
 }
 
 /** Дней с последнего сохранённого разбора на этапе (любого вида) или с начала этапа. */
 export function daysSinceReview(stage) {
-	const last = getDb().prepare('SELECT max(saved_at) AS t FROM stage_reviews WHERE stage = ? AND saved_at IS NOT NULL').get(stage)?.t;
+	const last = getDb().prepare('SELECT max(saved_at) AS t FROM stage_reviews WHERE stage = ? AND saved_at >= ?').get(stage, stageStartedAt(stage))?.t;
 	return daysSince(last ?? stageStartedAt(stage));
 }
 

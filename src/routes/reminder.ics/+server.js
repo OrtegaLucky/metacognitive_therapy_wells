@@ -1,7 +1,7 @@
 // Файл для календаря: ежедневное напоминание о вечернем окне (и об упражнении, если задано время).
 // На iPhone открывается «Календарь» с предложением добавить события — без серверов и ботов.
 import { getDb } from '$lib/server/db.js';
-import { loadSchedules, firstTime } from '$lib/server/reminders.js';
+import { loadRules, firstTime } from '$lib/server/reminders.js';
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -27,10 +27,10 @@ function event(uid, date, time, minutes, summary, link) {
 }
 
 export function GET({ url }) {
-	const sch = loadSchedules(getDb());
-	const att = firstTime(sch.att);
+	const rules = loadRules(getDb());
+	const att = firstTime(rules, 'att');
 	const date = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Moscow' }).replace(/-/g, '');
-	const worry = firstTime(sch.worry_window) ?? '18:00';
+	const worry = firstTime(rules, 'worry_window') ?? '18:00';
 	const lines = [
 		'BEGIN:VCALENDAR',
 		'VERSION:2.0',

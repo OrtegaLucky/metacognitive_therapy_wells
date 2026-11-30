@@ -2,11 +2,11 @@
 import { fail } from '@sveltejs/kit';
 import { getDb, now } from '$lib/server/db.js';
 import { getProfile } from '$lib/server/stages.js';
-import { loadSchedules, firstTime } from '$lib/server/reminders.js';
+import { loadRules, firstTime } from '$lib/server/reminders.js';
 
 export function load() {
 	const db = getDb();
-	const worryAt = firstTime(loadSchedules(db).worry_window);
+	const worryAt = firstTime(loadRules(db), 'worry_window');
 	// Триггеры с последнего окна, но не старше суток
 	const lastWindow = db
 		.prepare("SELECT created_at FROM journal_entries WHERE kind = 'worry_window' ORDER BY created_at DESC LIMIT 1")

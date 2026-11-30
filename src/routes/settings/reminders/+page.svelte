@@ -1,165 +1,273 @@
 <script>
 	import { enhance } from '$app/forms';
+	import { page } from '$app/stores';
+	import { ACTIVITIES, PERIODS, EVERY, EVERY_LABEL, DAY_NAMES, blankRule, describe } from '$lib/reminder-rules.js';
 
 	let { data, form } = $props();
 
-	const DAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
 	const HOURS = Array.from({ length: 19 }, (_, i) => String(i + 5).padStart(2, '0') + ':00'); // 05:00 … 23:00
-	const EVERY_LABEL = { 15: '15 минут', 30: '30 минут', 60: 'час', 90: 'полтора часа', 120: '2 часа', 180: '3 часа' };
+	const MONTH_DAYS = [...Array.from({ length: 28 }, (_, i) => i + 1), 0];
 
-	// Режим у каждой карточки свой: «в определённое время» или «повторять»
-	let modes = $state(Object.fromEntries(data.list.map((x) => [x.id, x.s.mode])));
-	let on = $state(Object.fromEntries(data.list.map((x) => [x.id, x.s.enabled])));
+	// Редактор: одно правило. Состояние — копия правила, превью собирается на лету.
+	const init = (e) => (e ? { ...e, times: e.times.length ? [...e.times] : [''] } : null);
+	let r = $state(init(data.editing));
+	let daysTouched = !!data.editing?.id;
+	let shown = data.editing;
+	$effect(() => {
+		// перешли к другому правилу (или закрыли редактор) — берём его заново
+		if (data.editing !== shown) {
+			shown = data.editing;
+			r = init(data.editing);
+			daysTouched = !!data.editing?.id;
+		}
+	});
+	const days = $derived(r ? r.days.split('') : []);
+	const preview = $derived(r ? describe({ ...r, times: r.times.filter(Boolean) }) : '');
+	const savedId = $derived(Number($page.url.searchParams.get('saved')) || null);
+
+	function setPeriod(p) {
+		const keepTimes = r.times.filter(Boolean);
+		const b = blankRule(r.activity, p);
+		r.period = p;
+		if (!daysTouched) r.days = b.days;
+		if (p !== 'intraday' && !keepTimes.length) r.times = [...b.times];
+	}
+	function toggleDay(i) {
+		daysTouched = true;
+		const d = r.days.split('');
+		d[i] = d[i] === '1' ? '0' : '1';
+		r.days = d.join('');
+	}
 </script>
 
 <p class="small"><a href="/settings">← Настройки</a></p>
 <h1>Напоминания</h1>
-<p class="muted small">
-	Бот в Telegram напоминает по расписанию каждого занятия. Под каждым напоминанием есть кнопка «Остановить на сегодня».
-	Совпавшие по времени напоминания приходят одним сообщением.
-</p>
 {#if !data.botReady || !data.chatSet}
 	<p class="error small">Telegram ещё не подключён — заполните chat id в <a href="/settings">настройках</a>.</p>
 {/if}
 
-{#each data.list as x (x.id)}
-	<form method="POST" action="?/save" class="card" use:enhance={() => async ({ update }) => update({ reset: false })}>
-		<input type="hidden" name="activity" value={x.id} />
-		<div class="head">
-			<h2>{x.label}</h2>
-			<label class="switch"><input type="checkbox" name="enabled" bind:checked={on[x.id]} /> {on[x.id] ? 'вкл' : 'выкл'}</label>
+{#if r}
+	<!-- Редактор правила: 1 занятие → 2 как часто → 3 настройки → итог -->
+	<form method="POST" action="?/save" class="card editor" use:enhance>
+		<h2 style="margin-top: 0">{r.id ? 'Изменить напоминание' : 'Новое напоминание'}</h2>
+		<input type="hidden" name="id" value={r.id ?? ''} />
+
+		<p class="step"><span class="n">1</span> Занятие</p>
+		<select name="activity" bind:value={r.activity}>
+			{#each Object.entries(ACTIVITIES) as [id, a]}<option value={id}>{a.label}</option>{/each}
+		</select>
+		{#if ACTIVITIES[r.activity].from > data.stage}<p class="small muted">Начнёт приходить с этапа {ACTIVITIES[r.activity].from}.</p>{/if}
+
+		<p class="step"><span class="n">2</span> Как часто</p>
+		<div class="seg">
+			{#each Object.entries(PERIODS) as [p, label]}
+				<button type="button" class:on={r.period === p} onclick={() => setPeriod(p)}>{label}</button>
+			{/each}
 		</div>
-		<p class="small muted" style="margin: 0">
-			{x.hint}{#if x.from > data.stage} Начнёт приходить с этапа {x.from}.{/if}
-		</p>
-		<p class="small" style="margin: 4px 0 0">Сейчас: {x.summary}</p>
+		<input type="hidden" name="period" value={r.period} />
 
-		{#if on[x.id]}
-			<div class="modes">
-				<label class="inline"><input type="radio" name="mode" value="times" bind:group={modes[x.id]} /> В определённое время</label>
-				<label class="inline"><input type="radio" name="mode" value="repeat" bind:group={modes[x.id]} /> Повторять</label>
+		<p class="step"><span class="n">3</span> {PERIODS[r.period]}</p>
+		{#if r.period === 'intraday'}
+			<div class="row3">
+				<label class="inline">каждые
+					<select name="every_min" bind:value={r.every_min}>
+						{#each EVERY as m}<option value={m}>{EVERY_LABEL[m].replace('каждые ', '').replace('каждый ', '')}</option>{/each}
+					</select>
+				</label>
+				<label class="inline">с
+					<select name="from_time" bind:value={r.from_time}>{#each HOURS as h}<option value={h}>{h}</option>{/each}</select>
+				</label>
+				<label class="inline">до
+					<select name="to_time" bind:value={r.to_time}>{#each HOURS as h}<option value={h}>{h}</option>{/each}</select>
+				</label>
 			</div>
-
-			{#if modes[x.id] === 'times'}
-				<div class="times">
-					{#each [0, 1, 2] as i}
-						<input type="time" name="time{i + 1}" value={x.s.times[i] ?? ''} aria-label="Время {i + 1}" />
-					{/each}
-				</div>
-				<p class="small muted" style="margin: 2px 0 0">До трёх раз в день; лишние поля оставьте пустыми.</p>
-			{:else}
-				<div class="repeat">
-					<label class="inline">каждые
-						<select name="every_min">
-							{#each data.every as m}<option value={m} selected={m === x.s.every_min}>{EVERY_LABEL[m]}</option>{/each}
-						</select>
-					</label>
-					<label class="inline">с
-						<select name="from_time">
-							{#each HOURS as h}<option value={h} selected={h === x.s.from_time}>{h}</option>{/each}
-						</select>
-					</label>
-					<label class="inline">до
-						<select name="to_time">
-							{#each HOURS as h}<option value={h} selected={h === x.s.to_time}>{h}</option>{/each}
-						</select>
-					</label>
-				</div>
+		{:else}
+			<input type="hidden" name="every_min" value={r.every_min} />
+			<input type="hidden" name="from_time" value={r.from_time} />
+			<input type="hidden" name="to_time" value={r.to_time} />
+			{#if r.period === 'monthly'}
+				<label class="inline">число
+					<select name="month_day" bind:value={r.month_day}>
+						{#each MONTH_DAYS as d}<option value={d}>{d === 0 ? 'последний день месяца' : d}</option>{/each}
+					</select>
+				</label>
 			{/if}
-
+			<div class="times">
+				{#each r.times as _, i}
+					<div class="time">
+						<input type="time" name="time" bind:value={r.times[i]} aria-label="Время" />
+						{#if r.times.length > 1}<button type="button" class="link" onclick={() => r.times.splice(i, 1)} aria-label="Убрать время">✕</button>{/if}
+					</div>
+				{/each}
+				{#if r.period === 'daily' && r.times.length < 6}
+					<button type="button" class="secondary small-btn" onclick={() => r.times.push('')}>+ ещё время</button>
+				{/if}
+			</div>
+		{/if}
+		{#if r.period !== 'monthly'}
+			<input type="hidden" name="month_day" value={r.month_day} />
+			<p class="small muted" style="margin: 10px 0 4px">{r.period === 'weekly' ? 'В какие дни недели' : 'Дни недели'}</p>
 			<div class="days">
-				{#each DAYS as d, i}
-					<label class="day"><input type="checkbox" name="d{i}" checked={x.s.days[i] === '1'} /><span>{d}</span></label>
+				{#each DAY_NAMES as d, i}
+					<button type="button" class="day" class:on={days[i] === '1'} onclick={() => toggleDay(i)}>{d}</button>
+					{#if days[i] === '1'}<input type="hidden" name="d{i}" value="1" />{/if}
 				{/each}
 			</div>
-
-			{#if x.skip}
-				<label class="inline small"><input type="checkbox" name="skip_if_done" checked={x.s.skip_if_done} /> {x.skip}</label>
-			{/if}
-		{:else}
-			<!-- выключенное расписание сохраняем как есть -->
-			<input type="hidden" name="mode" value={x.s.mode} />
-			{#each x.s.times as t, i}<input type="hidden" name="time{i + 1}" value={t} />{/each}
-			<input type="hidden" name="every_min" value={x.s.every_min} />
-			<input type="hidden" name="from_time" value={x.s.from_time} />
-			<input type="hidden" name="to_time" value={x.s.to_time} />
-			{#each DAYS as _, i}{#if x.s.days[i] === '1'}<input type="hidden" name="d{i}" value="1" />{/if}{/each}
-			{#if x.s.skip_if_done}<input type="hidden" name="skip_if_done" value="1" />{/if}
 		{/if}
 
-		<p style="margin-bottom: 0">
+		{#if ACTIVITIES[r.activity].skip}
+			<p class="step"><span class="n">4</span> Дополнительно</p>
+			<label class="inline small"><input type="checkbox" name="skip_if_done" bind:checked={r.skip_if_done} /> {ACTIVITIES[r.activity].skip}</label>
+		{/if}
+
+		<p class="preview">Будет так: <b>{ACTIVITIES[r.activity].label.toLowerCase()} — {preview}</b></p>
+		{#if form?.error}<p class="error">{form.error}</p>{/if}
+		<div class="row" style="gap: 8px">
 			<button type="submit">Сохранить</button>
-			{#if form?.id === x.id && form?.saved}<span class="done"> Сохранено.</span>{/if}
-		</p>
-		{#if form?.id === x.id && form?.error}<p class="error">{form.error}</p>{/if}
+			<a class="btn secondary" href="/settings/reminders">Отмена</a>
+		</div>
 	</form>
-{/each}
+{:else}
+	<p class="muted small">
+		Для каждого занятия можно завести одно или несколько правил: например, триггеры каждый час в будни и раз в 3 часа в выходные.
+		Под каждым сообщением бота — кнопка «Остановить на сегодня».
+	</p>
+	<p><a class="btn big" href="?new">+ Новое напоминание</a></p>
+
+	{#each data.groups as g (g.id)}
+		<div class="card group">
+			<div class="ghead">
+				<h2>{g.label}</h2>
+				<a class="small" style="white-space: nowrap" href="?new={g.id}">+ правило</a>
+			</div>
+			{#if g.from > data.stage}<p class="small muted" style="margin: 0">Начнёт приходить с этапа {g.from}.</p>{/if}
+			{#if !g.rules.length}<p class="small muted">Напоминаний нет.</p>{/if}
+			{#each g.rules as rule (rule.id)}
+				<div class="rule" class:off={!rule.enabled} class:just={savedId === rule.id}>
+					<span class="what">{rule.summary}{#if rule.skip_if_done}<small> · не напомнит, если уже сделано</small>{/if}</span>
+					<div class="acts">
+						<form method="POST" action="?/toggle" use:enhance>
+							<input type="hidden" name="id" value={rule.id} />
+							<button type="submit" class="link small">{rule.enabled ? 'выключить' : 'включить'}</button>
+						</form>
+						<a class="small" href="?edit={rule.id}">изменить</a>
+						<form method="POST" action="?/delete" use:enhance onsubmit={(e) => confirm('Удалить это напоминание?') || e.preventDefault()}>
+							<input type="hidden" name="id" value={rule.id} />
+							<button type="submit" class="link small">удалить</button>
+						</form>
+					</div>
+				</div>
+			{/each}
+		</div>
+	{/each}
+{/if}
 
 <style>
-	.head {
+	.step {
+		margin: 14px 0 6px;
+		font-weight: 600;
 		display: flex;
-		justify-content: space-between;
 		align-items: center;
 		gap: 8px;
 	}
-	.head h2 {
-		margin: 0;
+	.n {
+		width: 1.5em;
+		height: 1.5em;
+		border-radius: 50%;
+		border: 1px solid var(--line);
+		display: inline-grid;
+		place-items: center;
+		font-size: 0.8rem;
 	}
-	.switch {
-		display: inline-flex;
-		gap: 6px;
-		align-items: center;
-		margin: 0;
-		font-weight: 400;
-		white-space: nowrap;
-	}
-	.modes {
-		margin-top: 10px;
-	}
-	.times {
+	.seg {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: 1fr 1fr;
 		gap: 6px;
-		margin-top: 6px;
 	}
-	.repeat {
+	.seg button,
+	.day {
+		background: transparent;
+		color: var(--text);
+		border: 1px solid var(--line);
+		padding: 8px 6px;
+	}
+	.seg button.on,
+	.day.on {
+		background: var(--accent);
+		border-color: var(--accent);
+		color: var(--accent-text);
+	}
+	.row3 {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 4px 0;
+	}
+	.row3 select,
+	.editor .inline select {
+		width: auto;
+	}
+	.times {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		align-items: center;
 		margin-top: 6px;
 	}
-	.repeat select {
-		width: auto;
+	.time {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+	}
+	.time input {
+		width: 8em;
+	}
+	.small-btn {
+		padding: 6px 10px;
 	}
 	.days {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
-		margin: 10px 0 6px;
 	}
 	.day {
+		min-width: 2.8em;
+	}
+	.preview {
+		margin: 16px 0 10px;
+		padding: 10px 12px;
+		border-radius: 10px;
+		border: 1px dashed var(--line);
+	}
+	.ghead {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: 8px;
+	}
+	.ghead h2 {
 		margin: 0;
-		font-weight: 400;
 	}
-	.day input {
-		position: absolute;
-		opacity: 0;
-		pointer-events: none;
+	.rule {
+		border-top: 1px solid var(--line);
+		padding: 8px 0;
+		margin-top: 8px;
 	}
-	.day span {
-		display: inline-block;
-		min-width: 2.6em;
-		padding: 6px 8px;
-		text-align: center;
-		border: 1px solid var(--line);
-		border-radius: 8px;
+	.rule.off .what {
+		opacity: 0.5;
 	}
-	.day input:checked + span {
-		background: var(--accent);
-		border-color: var(--accent);
-		color: var(--accent-text);
+	.rule.just .what {
+		color: var(--accent);
 	}
-	.day input:focus-visible + span {
-		outline: 2px solid var(--accent);
+	.rule small {
+		opacity: 0.7;
+	}
+	.acts {
+		display: flex;
+		gap: 14px;
+		align-items: center;
+		margin-top: 2px;
+	}
+	.acts form {
+		margin: 0;
 	}
 </style>

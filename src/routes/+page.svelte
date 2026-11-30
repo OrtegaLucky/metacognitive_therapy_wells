@@ -9,6 +9,8 @@
 	const left = $derived(data.steps.filter((i) => !i.done));
 </script>
 
+{#if data.restarted}<p class="done">Практика начата заново — это этап 1. Прошлая сохранена в «Настройки → Вся цепочка».</p>{/if}
+
 <p class="muted small" style="margin-bottom: 0">
 	<a href="/stage">Этап {data.n} из 11</a> · день {data.days} · {data.title}
 </p>
@@ -31,10 +33,8 @@
 		<input type="hidden" name="back" value="/?logged=1" />
 		<h2 style="margin-top: 0">Заметил триггер?</h2>
 		<p class="muted small">Скажите себе: «Подумаю об этом вечером» — и отметьте.</p>
-		<details>
-			<summary class="small">Записать мысль (по желанию)</summary>
-			<input name="note" type="text" maxlength="300" placeholder="Например: а вдруг не успею с отчётом" style="margin-top: 8px" />
-		</details>
+		<label for="note" class="small">Что за мысль — 2–3 слова, по желанию</label>
+		<input id="note" name="note" type="text" maxlength="300" placeholder="Например: не успею с отчётом" />
 		<div class="grid" style="margin-top: 8px">
 			<button type="submit" name="postponed" value="yes" class="big">Отложил на вечер</button>
 			<button type="submit" name="postponed" value="no" class="big secondary">Не получилось</button>

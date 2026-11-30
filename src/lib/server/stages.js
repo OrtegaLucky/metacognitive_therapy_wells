@@ -9,8 +9,11 @@ export function getProfile() {
 	return getDb().prepare('SELECT * FROM profile WHERE id = 1').get();
 }
 
+/** Начало текущей практики (после перезапуска — дата перезапуска). */
+export const runStart = () => getProfile().started_at;
+
 export function stageStartedAt(stage) {
-	const row = getDb().prepare('SELECT started_at FROM stage_history WHERE stage = ? ORDER BY id DESC LIMIT 1').get(stage);
+	const row = getDb().prepare('SELECT started_at FROM stage_history WHERE stage = ? AND started_at >= ? ORDER BY id DESC LIMIT 1').get(stage, runStart());
 	return row?.started_at ?? getProfile().started_at;
 }
 
@@ -59,7 +62,7 @@ export function checkUnlock(stageNumber) {
 
 	if (rule.min_scales) {
 		for (const [kind, need] of Object.entries(rule.min_scales)) {
-			const c = db.prepare('SELECT count(*) AS c FROM scales WHERE kind = ?').get(kind).c;
+			const c = db.prepare('SELECT count(*) AS c FROM scales WHERE kind = ? AND taken_at >= ?').get(kind, runStart()).c;
 			items.push({ label: `Шкала ${kind.toUpperCase()} пройдена: ${c} из ${need}`, done: c >= need, link: '/scales' });
 		}
 	}
@@ -75,7 +78,7 @@ export function checkUnlock(stageNumber) {
 
 	if (rule.min_entries) {
 		for (const [kind, need] of Object.entries(rule.min_entries)) {
-			const c = db.prepare('SELECT count(*) AS c FROM journal_entries WHERE kind = ? AND stage = ?').get(kind, stageNumber).c;
+			const c = db.prepare('SELECT count(*) AS c FROM journal_entries WHERE kind = ? AND stage = ? AND created_at >= ?').get(kind, stageNumber, started).c;
 			const left = need - c;
 			items.push({
 				label: `Записи «${JOURNAL_KINDS[kind] ?? kind}» на этом этапе: ${c} из ${need}` + (left > 0 ? ` (осталось ${left})` : ''),
@@ -85,7 +88,7 @@ export function checkUnlock(stageNumber) {
 	}
 
 	if (rule.min_experiments) {
-		const c = db.prepare('SELECT count(*) AS c FROM experiments WHERE stage = ? AND completed_at IS NOT NULL').get(stageNumber).c;
+		const c = db.prepare('SELECT count(*) AS c FROM experiments WHERE stage = ? AND completed_at IS NOT NULL AND created_at >= ?').get(stageNumber, started).c;
 		items.push({ label: `Завершённых экспериментов: ${c} из ${rule.min_experiments}`, done: c >= rule.min_experiments, link: '/experiments' });
 	}
 
@@ -133,7 +136,7 @@ export function checkUnlock(stageNumber) {
 	}
 
 	if (rule.requires_review) {
-		const c = db.prepare("SELECT count(*) AS c FROM stage_reviews WHERE stage = ? AND kind = 'stage' AND saved_at IS NOT NULL").get(stageNumber).c;
+		const c = db.prepare("SELECT count(*) AS c FROM stage_reviews WHERE stage = ? AND kind = 'stage' AND saved_at >= ?").get(stageNumber, started).c;
 		items.push({ label: 'Разбор этапа с моделью и ваш итог сохранены', done: c > 0, link: '/review' });
 	}
 

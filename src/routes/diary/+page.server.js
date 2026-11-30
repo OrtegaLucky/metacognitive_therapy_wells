@@ -19,8 +19,8 @@ export function load({ url }) {
 	const kind = url.searchParams.get('kind') || '';
 	const stage = parseInt(url.searchParams.get('stage') || '', 10) || null;
 
-	let sql = 'SELECT * FROM journal_entries WHERE 1=1';
-	const args = [];
+	let sql = 'SELECT * FROM journal_entries WHERE created_at >= ?'; // только текущая практика; прошлые — в «Вся цепочка»
+	const args = [profile.started_at];
 	if (kind && JOURNAL_KINDS[kind]) {
 		sql += ' AND kind = ?';
 		args.push(kind);

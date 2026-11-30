@@ -1,4 +1,5 @@
 // Экран «Эксперименты» (SPEC 4.6, 6.4, 7.2): прогноз до, результат, вопросы модели, вывод пользователя.
+import { runStart } from '$lib/server/stages.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fail } from '@sveltejs/kit';
@@ -40,9 +41,9 @@ export function load() {
 	const experiments = db
 		.prepare(
 			`SELECT e.*, b.text AS belief_text, b.type AS belief_type FROM experiments e
-			 LEFT JOIN beliefs b ON b.id = e.belief_id ORDER BY e.completed_at IS NOT NULL, e.created_at DESC`
+			 LEFT JOIN beliefs b ON b.id = e.belief_id WHERE e.created_at >= ? ORDER BY e.completed_at IS NOT NULL, e.created_at DESC`
 		)
-		.all()
+		.all(runStart())
 		.map((e) => {
 			let q = null;
 			try {

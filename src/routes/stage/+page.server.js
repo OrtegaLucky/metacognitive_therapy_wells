@@ -33,9 +33,9 @@ export function load() {
 	const n = profile.current_stage;
 	const started = stageStartedAt(n);
 	const expDone = Object.fromEntries(
-		db.prepare('SELECT kind, count(*) AS c FROM experiments WHERE stage = ? AND completed_at IS NOT NULL GROUP BY kind').all(n).map((r) => [r.kind, r.c])
+		db.prepare('SELECT kind, count(*) AS c FROM experiments WHERE stage = ? AND completed_at IS NOT NULL AND created_at >= ? GROUP BY kind').all(n, started).map((r) => [r.kind, r.c])
 	);
-	const review = db.prepare("SELECT user_summary, saved_at FROM stage_reviews WHERE stage = ? AND kind = 'stage' AND saved_at IS NOT NULL ORDER BY id DESC LIMIT 1").get(n);
+	const review = db.prepare("SELECT user_summary, saved_at FROM stage_reviews WHERE stage = ? AND kind = 'stage' AND saved_at >= ? ORDER BY id DESC LIMIT 1").get(n, started);
 	return {
 		profile,
 		stage: getStage(n),
@@ -48,7 +48,7 @@ export function load() {
 		unlock: checkUnlock(n),
 		sinceLast: daysSinceReview(n),
 		route: getStages().map((s) => ({ number: s.number, title: s.title })),
-		history: db.prepare('SELECT stage, started_at, manual FROM stage_history ORDER BY id').all(),
+		history: db.prepare('SELECT stage, started_at, manual FROM stage_history WHERE started_at >= ? ORDER BY id').all(profile.started_at),
 		isLast: n >= LAST_STAGE
 	};
 }

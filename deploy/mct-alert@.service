@@ -1,0 +1,16 @@
+# Сообщение в Telegram, если служба упала: в нужной службе OnFailure=mct-alert@%n.service
+[Unit]
+Description=MCT: сообщение о сбое %i
+
+[Service]
+Type=oneshot
+User=mct
+Group=mct
+WorkingDirectory=/opt/mct/app
+EnvironmentFile=/opt/mct/.env
+ExecStart=/usr/bin/node scripts/notify.js "Сбой на сервере дневника: %i. Подробности: journalctl -u %i"
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/mct/data
+ProtectHome=true
+PrivateTmp=true

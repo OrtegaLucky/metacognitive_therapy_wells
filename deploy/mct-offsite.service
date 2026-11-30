@@ -1,0 +1,25 @@
+# Копия базы вне сервера: последние копии — в приватный репозиторий GitHub (SPEC 12.1).
+# Установка: cp deploy/mct-offsite.{service,timer} deploy/mct-alert@.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now mct-offsite.timer
+[Unit]
+Description=MCT: копия базы на GitHub
+After=network-online.target
+Wants=network-online.target
+OnFailure=mct-alert@%n.service
+
+[Service]
+Type=oneshot
+User=mct
+Group=mct
+WorkingDirectory=/opt/mct/app
+Environment=BACKUP_DIR=/opt/mct/backups
+Environment=OFFSITE_DIR=/opt/mct/offsite
+Environment=HOME=/opt/mct/offsite
+ExecStart=/bin/bash scripts/offsite-backup.sh
+Nice=10
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/opt/mct/backups /opt/mct/offsite
+UMask=0077

@@ -2,6 +2,7 @@
 # Установка: cp deploy/mct-backup.{service,timer} /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now mct-backup.timer
 [Unit]
 Description=MCT: копия базы
+OnFailure=mct-alert@%n.service
 
 [Service]
 Type=oneshot

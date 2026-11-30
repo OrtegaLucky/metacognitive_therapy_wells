@@ -115,7 +115,7 @@
 		font-size: 1.2rem;
 		width: 1.2em;
 		text-align: center;
-		color: var(--accent);
+		color: var(--todo);
 	}
 	.todo .txt {
 		flex: 1;
@@ -131,6 +131,9 @@
 	}
 	.todo li.ok a {
 		opacity: 0.55;
+	}
+	.todo li.ok .mark {
+		color: var(--ok);
 	}
 	.progress {
 		display: block;
@@ -152,7 +155,7 @@
 	}
 	.fill {
 		height: 100%;
-		background: var(--accent);
+		background: var(--progress);
 		border-radius: 4px;
 	}
 </style>

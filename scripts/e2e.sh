@@ -71,6 +71,10 @@ ok "$(c -d "kind=amplify_release&belief_id=&prediction=не смогу оста�
 c $B/experiments >/dev/null; has "Пройти с таймером"
 ok "$(c -d "kind=stop_reassurance&belief_id=&prediction=тревога будет расти&prediction_percent=60&belief_before_percent=" "$B/experiments?/create" | cut -d' ' -f1)" 400 "эксперимент этапа 6 на этапе 3 ещё закрыт"
 ok "$(c -d "telegram_chat_id=123" "$B/settings?/save" | cut -d' ' -f1)" 200 "настройки сохранены"
+c $B/ >/dev/null; has 'data-theme="lime"'
+ok "$(c -d "theme=sky" "$B/settings?/theme" | cut -d' ' -f1)" 200 "тема «Ночное небо» выбрана"
+c $B/ >/dev/null; has 'data-theme="sky"'
+ok "$(c -d "theme=pink" "$B/settings?/theme" | cut -d' ' -f1)" 400 "неизвестная тема — отказ"
 c $B/settings/reminders >/dev/null; has "Заметить триггеры"; has "каждый час с 07:00 до 20:00, пн–пт"; has "каждый день в 12:10"
 ok "$(c -d "activity=gad7&period=monthly&month_day=0&time=10:00&every_min=60&from_time=07:00&to_time=20:00" "$B/settings/reminders?/save" | cut -d' ' -f1)" 303 "новое правило сохранено"
 c $B/settings/reminders >/dev/null; has "каждый месяц в последний день, в 10:00"

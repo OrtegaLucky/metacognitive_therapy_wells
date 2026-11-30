@@ -23,6 +23,12 @@ export function load() {
 }
 
 export const actions = {
+	theme: async ({ request }) => {
+		const t = String((await request.formData()).get('theme') ?? '');
+		if (!['lime', 'sky'].includes(t)) return fail(400, { error: 'Неизвестная тема.' });
+		getDb().prepare('UPDATE profile SET theme = ? WHERE id = 1').run(t);
+		return { themeSaved: true };
+	},
 	save: async ({ request }) => {
 		const fd = await request.formData();
 		const chat = String(fd.get('telegram_chat_id') ?? '').trim();

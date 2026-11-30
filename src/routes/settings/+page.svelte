@@ -29,6 +29,23 @@
 	</details>
 </div>
 
+<form method="POST" action="?/theme" class="card">
+	<h2 style="margin-top: 0">Оформление</h2>
+	<div class="themes">
+		<label class="th" class:on={data.profile.theme !== 'sky'} style="background: #141a04; color: #eef2d8">
+			<input type="radio" name="theme" value="lime" checked={data.profile.theme !== 'sky'} onchange={(e) => e.currentTarget.form.requestSubmit()} />
+			Лайм
+			<span class="sw"><i style="background: #d6ce15"></i><i style="background: #9ccb4a"></i><i style="background: #53900f"></i></span>
+		</label>
+		<label class="th" class:on={data.profile.theme === 'sky'} style="background: #172230; color: #fbeec1">
+			<input type="radio" name="theme" value="sky" checked={data.profile.theme === 'sky'} onchange={(e) => e.currentTarget.form.requestSubmit()} />
+			Ночное небо
+			<span class="sw"><i style="background: #daad86"></i><i style="background: #8fbeda"></i><i style="background: #8d8741"></i></span>
+		</label>
+	</div>
+	<noscript><p><button type="submit">Сохранить</button></p></noscript>
+</form>
+
 <a class="card rem" href="/settings/reminders">
 	<b>Напоминания ›</b>
 	<ul class="small">
@@ -59,6 +76,37 @@
 </form>
 
 <style>
+	.themes {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 8px;
+	}
+	.th {
+		display: block;
+		margin: 0;
+		padding: 10px;
+		border-radius: 12px;
+		border: 2px solid transparent;
+		cursor: pointer;
+		font-weight: 600;
+	}
+	.th.on {
+		border-color: var(--accent);
+	}
+	.th input {
+		position: absolute;
+		opacity: 0;
+	}
+	.sw {
+		display: flex;
+		gap: 4px;
+		margin-top: 8px;
+	}
+	.sw i {
+		width: 18px;
+		height: 18px;
+		border-radius: 50%;
+	}
 	.rem {
 		display: block;
 		text-decoration: none;

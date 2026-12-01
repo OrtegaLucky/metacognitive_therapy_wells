@@ -5,15 +5,41 @@
 	// У этих записей свои экраны или быстрая кнопка — остальные отмечаются через дневник
 	const SPECIAL = ['free', 'trigger', 'worry_window', 'att', 'problem'];
 	const quick = $derived(data.enabled.filter((k) => !SPECIAL.includes(k)));
-	const done = $derived(data.steps.filter((i) => i.done).length);
-	const left = $derived(data.steps.filter((i) => !i.done));
 </script>
 
 {#if data.restarted}<p class="done">Практика начата заново — это этап 1. Прошлая сохранена в «Настройки → Вся цепочка».</p>{/if}
 
 <p class="muted small" style="margin-bottom: 0">
-	<a href="/stage">Этап {data.n} из 11</a> · день {data.days} · {data.title}
+	<a href="/stage">Этап {data.n} из 11</a> · день {data.days}{#if !data.welcome} · {data.title}{/if}
 </p>
+
+{#if data.welcome}
+	<div class="card welcome">
+		<p class="small muted label">{data.n === 1 ? 'Начало курса' : 'Начался новый этап'}</p>
+		<h2>Этап {data.n}: {data.title}</h2>
+		{#if data.goal}<p>{data.goal}</p>{/if}
+		<a href="/stage" class="small">Подробнее и послушать — «Мой этап» ›</a>
+	</div>
+{/if}
+
+{#if data.next}
+	{@const s = data.next}
+	<div class="card next">
+		<p class="small muted label">{s.ongoing ? 'Сейчас на этапе' : 'Следующий шаг'}</p>
+		<h2>{s.title}</h2>
+		{#if s.text}<p class="small">{s.text}</p>{/if}
+		{#if s.advance}
+			<form method="POST" action="/stage?/advance"><button type="submit" class="big">{s.button}</button></form>
+		{:else if s.button}
+			<a class="btn big" class:secondary={s.ongoing} href={s.href}>{s.button}</a>
+		{/if}
+		{#if s.alt}<p class="small alt"><a href={s.alt.href}>{s.alt.label}</a></p>{/if}
+		<a class="prog" href="/stage">
+			<span class="row-sp small"><span>До перехода на этап {data.n + 1}</span><span>{s.done} из {s.total} ›</span></span>
+			<span class="track"><span class="fill" style="width: {(s.done / s.total) * 100}%"></span></span>
+		</a>
+	</div>
+{/if}
 
 {#if data.n === 11}
 	<div class="card">
@@ -28,10 +54,10 @@
 {/if}
 
 {#if data.enabled.includes('trigger')}
-	<form method="POST" action="/diary?/add" class="card trigger">
+	<form method="POST" action="/diary?/add" class="card trigger" id="trigger">
 		<input type="hidden" name="kind" value="trigger" />
 		<input type="hidden" name="back" value="/?logged=1" />
-		<h2 style="margin-top: 0">Заметил триггер?</h2>
+		<h2 style="margin-top: 0">Заметил триггер?{#if data.newTrigger} <span class="tag new">новое</span>{/if}</h2>
 		<p class="muted small">Скажите себе: «Подумаю об этом вечером» — и отметьте.</p>
 		<label for="note" class="small">Что за мысль — 2–3 слова, по желанию</label>
 		<input id="note" name="note" type="text" maxlength="300" placeholder="Например: не успею с отчётом" />
@@ -51,20 +77,7 @@
 			<li class:ok={item.done}>
 				<a href={item.href}>
 					<span class="mark">{item.done ? '✓' : '○'}</span>
-					<span class="txt">{item.label}<small>{item.sub}</small></span>
-					<span class="go">›</span>
-				</a>
-			</li>
-		{/each}
-	</ul>
-{:else if left.length}
-	<h2>Задания этапа</h2>
-	<ul class="todo">
-		{#each left as item}
-			<li>
-				<a href={item.link ?? '/stage'}>
-					<span class="mark">○</span>
-					<span class="txt">{item.label}</span>
+					<span class="txt">{item.label}{#if item.isNew} <span class="tag new">новое</span>{/if}<small>{item.sub}</small></span>
 					<span class="go">›</span>
 				</a>
 			</li>
@@ -79,20 +92,32 @@
 	</p>
 {/if}
 
-{#if data.hasRule && data.n < 11}
-	<a class="card progress" href="/stage">
-		<div class="row-sp">
-			<b>До перехода на этап {data.n + 1}</b>
-			<span class="small">{done} из {data.steps.length}</span>
-		</div>
-		<div class="track"><div class="fill" style="width: {(done / data.steps.length) * 100}%"></div></div>
-		<span class="small muted">
-			{data.unlockOk ? 'Всё выполнено — можно переходить. Открыть «Мой этап» ›' : 'Что осталось — в «Мой этап» ›'}
-		</span>
-	</a>
-{/if}
-
 <style>
+	h2 .tag,
+	.todo .tag {
+		margin-left: 6px;
+		vertical-align: middle;
+	}
+	.label {
+		margin: 0;
+	}
+	.welcome h2,
+	.next h2 {
+		margin: 4px 0 6px;
+	}
+	.next {
+		border-color: var(--accent);
+	}
+	.alt {
+		margin: 8px 0 0;
+		text-align: center;
+	}
+	.prog {
+		display: block;
+		margin-top: 14px;
+		text-decoration: none;
+		color: var(--muted);
+	}
 	.todo {
 		list-style: none;
 		padding: 0;
@@ -135,11 +160,6 @@
 	.todo li.ok .mark {
 		color: var(--ok);
 	}
-	.progress {
-		display: block;
-		text-decoration: none;
-		color: var(--text);
-	}
 	.row-sp {
 		display: flex;
 		justify-content: space-between;
@@ -147,6 +167,7 @@
 		gap: 8px;
 	}
 	.track {
+		display: block;
 		height: 8px;
 		border-radius: 4px;
 		background: var(--line);
@@ -154,6 +175,7 @@
 		margin: 8px 0 6px;
 	}
 	.fill {
+		display: block;
 		height: 100%;
 		background: var(--progress);
 		border-radius: 4px;

@@ -49,21 +49,21 @@ export function checkUnlock(stageNumber) {
 	if (rule.requires_formulation) {
 		const f = db.prepare('SELECT * FROM formulation WHERE id = 1').get();
 		const done = [f.trigger_examples, f.worry_chain, f.type2_worry].every((v) => v && v.trim());
-		items.push({ label: 'Схема беспокойства заполнена: триггеры, цепочка беспокойства, беспокойство о беспокойстве', done, link: '/formulation' });
+		items.push({ key: 'formulation', label: 'Схема беспокойства заполнена: триггеры, цепочка беспокойства, беспокойство о беспокойстве', done, link: '/formulation' });
 	}
 
 	if (rule.min_beliefs_per_type) {
 		const need = rule.min_beliefs_per_type;
 		for (const t of BELIEF_TYPES) {
 			const c = db.prepare('SELECT count(*) AS c FROM beliefs WHERE type = ? AND archived_at IS NULL').get(t.id).c;
-			items.push({ label: `Убеждения «${t.label}»: ${c} из ${need}`, done: c >= need, link: '/beliefs' });
+			items.push({ key: 'beliefs', name: t.label, label: `Убеждения «${t.label}»: ${c} из ${need}`, done: c >= need, link: '/beliefs' });
 		}
 	}
 
 	if (rule.min_scales) {
 		for (const [kind, need] of Object.entries(rule.min_scales)) {
 			const c = db.prepare('SELECT count(*) AS c FROM scales WHERE kind = ? AND taken_at >= ?').get(kind, runStart()).c;
-			items.push({ label: `Шкала ${kind.toUpperCase()} пройдена: ${c} из ${need}`, done: c >= need, link: '/scales' });
+			items.push({ key: 'scale', label: `Шкала ${kind.toUpperCase()} пройдена: ${c} из ${need}`, done: c >= need, link: '/scales' });
 		}
 	}
 
@@ -71,6 +71,8 @@ export function checkUnlock(stageNumber) {
 		const d = daysSince(started);
 		const left = rule.min_days - d;
 		items.push({
+			key: 'days',
+			left,
 			label: `Дней на этапе: ${d} из ${rule.min_days}` + (left > 0 ? ` (осталось ${left})` : ''),
 			done: left <= 0
 		});
@@ -81,6 +83,9 @@ export function checkUnlock(stageNumber) {
 			const c = db.prepare('SELECT count(*) AS c FROM journal_entries WHERE kind = ? AND stage = ? AND created_at >= ?').get(kind, stageNumber, started).c;
 			const left = need - c;
 			items.push({
+				key: 'entries',
+				kind,
+				progress: `${c} из ${need}`,
 				label: `Записи «${JOURNAL_KINDS[kind] ?? kind}» на этом этапе: ${c} из ${need}` + (left > 0 ? ` (осталось ${left})` : ''),
 				done: left <= 0
 			});
@@ -89,7 +94,7 @@ export function checkUnlock(stageNumber) {
 
 	if (rule.min_experiments) {
 		const c = db.prepare('SELECT count(*) AS c FROM experiments WHERE stage = ? AND completed_at IS NOT NULL AND created_at >= ?').get(stageNumber, started).c;
-		items.push({ label: `Завершённых экспериментов: ${c} из ${rule.min_experiments}`, done: c >= rule.min_experiments, link: '/experiments' });
+		items.push({ key: 'experiments', progress: `${c} из ${rule.min_experiments}`, label: `Завершённых экспериментов: ${c} из ${rule.min_experiments}`, done: c >= rule.min_experiments, link: '/experiments' });
 	}
 
 	if (rule.belief_threshold) {
@@ -99,8 +104,12 @@ export function checkUnlock(stageNumber) {
 		const avg = avgBelief(type);
 		items.push(
 			count === 0
-				? { label: `Убеждений «${name}» у вас нет — это условие не нужно`, done: true }
+				? { key: 'threshold', label: `Убеждений «${name}» у вас нет — это условие не нужно`, done: true }
 				: {
+						key: 'threshold',
+						name,
+						avg,
+						max,
 						label: `Средняя оценка убеждений «${name}»: ${avg === null ? 'нет оценок' : avg + '%'} (нужно ниже ${max}%)`,
 						done: avg !== null && avg < max,
 						link: '/beliefs'
@@ -110,12 +119,12 @@ export function checkUnlock(stageNumber) {
 
 	if (rule.requires_plan) {
 		const p = db.prepare('SELECT * FROM plan WHERE id = 1').get();
-		items.push({ label: 'План на случай триггера заполнен', done: !!p && filled(p.triggers, p.steps), link: '/plan' });
+		items.push({ key: 'plan', label: 'План на случай триггера заполнен', done: !!p && filled(p.triggers, p.steps), link: '/plan' });
 	}
 
 	if (rule.requires_new_way) {
 		const p = db.prepare('SELECT * FROM plan WHERE id = 1').get();
-		items.push({ label: 'Итог «старый способ → новый способ» написан', done: !!p && filled(p.old_way, p.new_way), link: '/plan' });
+		items.push({ key: 'new_way', label: 'Итог «старый способ → новый способ» написан', done: !!p && filled(p.old_way, p.new_way), link: '/plan' });
 	}
 
 	// Фиксация результата этапа: переоценка убеждений, GAD-7, разбор с моделью
@@ -127,17 +136,17 @@ export function checkUnlock(stageNumber) {
 				 AND EXISTS (SELECT 1 FROM belief_ratings r WHERE r.belief_id = b.id AND r.rated_at >= ?)`
 			)
 			.get(started).c;
-		items.push({ label: `Убеждения переоценены на этом этапе: ${rated} из ${total}`, done: rated >= total, link: '/beliefs' });
+		items.push({ key: 'rerating', progress: `${rated} из ${total}`, label: `Убеждения переоценены на этом этапе: ${rated} из ${total}`, done: rated >= total, link: '/beliefs' });
 	}
 
 	if (rule.requires_gad7) {
 		const c = db.prepare("SELECT count(*) AS c FROM scales WHERE kind = 'gad7' AND taken_at >= ?").get(started).c;
-		items.push({ label: 'GAD-7 пройдена на этом этапе', done: c > 0, link: '/scales' });
+		items.push({ key: 'gad7', label: 'GAD-7 пройдена на этом этапе', done: c > 0, link: '/scales' });
 	}
 
 	if (rule.requires_review) {
 		const c = db.prepare("SELECT count(*) AS c FROM stage_reviews WHERE stage = ? AND kind = 'stage' AND saved_at >= ?").get(stageNumber, started).c;
-		items.push({ label: 'Разбор этапа с моделью и ваш итог сохранены', done: c > 0, link: '/review' });
+		items.push({ key: 'review', label: 'Разбор этапа с моделью и ваш итог сохранены', done: c > 0, link: '/review' });
 	}
 
 	return { hasRule: true, ok: items.every((i) => i.done), items };

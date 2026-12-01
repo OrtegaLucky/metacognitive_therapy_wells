@@ -1,11 +1,12 @@
-// Экран «Сегодня»: только действия — отметка триггера, дела на сегодня, сколько осталось до перехода.
-// Описание этапа, сроки и подробные условия — на экране «Мой этап».
+// Экран «Сегодня»: ведёт по этапу — «Следующий шаг» сверху (guide.js), отметка триггера, дела на сегодня.
+// В первый день этапа — приветствие: о чём этап и что нового. Подробные условия — на экране «Мой этап».
 import { getDb } from '$lib/server/db.js';
 import { getStage } from '$lib/server/content.js';
 import { getProfile, checkUnlock, daysSince, stageStartedAt } from '$lib/server/stages.js';
 import { daysSinceReview } from '$lib/server/review.js';
 import { EXPERIMENT_KINDS } from '$lib/experiments.js';
 import { loadRules, firstTime } from '$lib/server/reminders.js';
+import { nextStep } from '$lib/server/guide.js';
 
 export function load({ url }) {
 	const db = getDb();
@@ -40,16 +41,30 @@ export function load({ url }) {
 		todo.push({ label: 'Промежуточный разбор', sub: `прошло дней с прошлого разбора: ${since}`, href: '/review?kind=interim', done: false });
 	todo.sort((a, b) => a.done - b.done);
 
+	// Что появилось на этом этапе (по сравнению с прошлым) — метка «новое»
+	const prev = getStage(n - 1);
+	const prevKinds = prev?.journal_kinds_enabled ?? [];
+	const prevExp = prev?.experiments_enabled ?? [];
+	const isNew = (href) =>
+		n > 1 &&
+		((href === '/exercises' && !prevKinds.includes('att')) ||
+			(href === '/problem' && !prevKinds.includes('problem')) ||
+			(href === '/window' && !prevKinds.includes('worry_window')) ||
+			(href === '/experiments' && stageExp.some((k) => !prevExp.includes(k))));
+	for (const x of todo) x.isNew = isNew(x.href);
+	const days = daysSince(stageStartedAt(n)) + 1;
+
 	return {
 		n,
 		title: stage?.title ?? '',
-		days: daysSince(stageStartedAt(n)) + 1,
+		goal: stage?.goal ?? '',
+		days,
+		// Первый день этапа — приветствие
+		welcome: days === 1,
+		newTrigger: n > 1 && enabled.includes('trigger') && !prevKinds.includes('trigger'),
 		enabled,
 		todo,
-		// Этап 1 — дела не ежедневные, а задания этапа: показываем невыполненные условия
-		steps: unlock.hasRule ? unlock.items : [],
-		unlockOk: unlock.ok,
-		hasRule: unlock.hasRule,
+		next: nextStep(n),
 		logged: url.searchParams.has('logged'),
 		restarted: url.searchParams.has('restarted'),
 		today,

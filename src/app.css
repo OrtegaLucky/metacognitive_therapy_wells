@@ -102,6 +102,10 @@ details.add[open] > summary { margin-bottom: 4px; }
 details.history { margin: 1.5rem 0 0; }
 details.history > summary { font-size: 1.1rem; padding: 6px 0; }
 
+/* Подсказка «Дальше по этапу» внизу экранов (+layout.svelte) */
+.next-hint { display: block; margin-top: 28px; text-decoration: none; color: var(--text); border-color: var(--accent2); }
+.next-hint b { display: block; margin-top: 2px; color: var(--accent2); }
+
 /* Метка «этап N / весь курс» у упражнений и экспериментов */
 .tag { font-size: 0.75rem; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); white-space: nowrap; font-weight: normal; }
 .tag.new { border-color: var(--tag-bg); background: var(--tag-bg); color: var(--tag-text); }

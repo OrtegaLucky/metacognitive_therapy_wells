@@ -10,6 +10,17 @@
 	const isActive = (href, path) => (href === '/' ? path === '/' : path === href || path.startsWith(href + '/'));
 	const title = $derived(pageTitle($page.url.pathname, sections));
 
+	// «Дальше по этапу» внизу экранов практики. Не показываем на главной (там свой блок «Следующий шаг»),
+	// на «Мой этап», в настройках и на экране, где этот шаг как раз делается.
+	const hint = $derived.by(() => {
+		const s = data.next;
+		const p = $page.url.pathname;
+		if (!s || p === '/' || /^\/(stage|settings|practice|login|avatar-test)/.test(p)) return null;
+		const here = (h) => !!h && h.split('#')[0] === p;
+		if (here(s.href) || here(s.alt?.href)) return null;
+		return { title: s.title, href: s.advance || !s.href ? '/' : s.href };
+	});
+
 	let open = $state(false);
 	// Закрываем меню при переходе на другую страницу
 	$effect(() => {
@@ -82,6 +93,12 @@
 
 <main>
 	{@render children()}
+	{#if hint}
+		<a class="card next-hint" href={hint.href}>
+			<span class="small muted">Дальше по этапу</span>
+			<b>{hint.title} ›</b>
+		</a>
+	{/if}
 </main>
 
 <style>

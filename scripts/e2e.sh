@@ -32,16 +32,20 @@ ok "$(c --data-urlencode password=$PW $B/login | cut -d' ' -f1)" 303 "верны
 test -s $J && echo "  ✓ cookie сессии выдана" || { echo "  ✗ нет cookie"; FAIL=1; }
 echo "3. Этап 1"
 ok "$(c $B/ | cut -d' ' -f1)" 200 "главная открывается"; has "Модель и концептуализация"
+c $B/ >/dev/null; has "Следующий шаг"; has "Пройдите GAD-7"
 ok "$(c -d "trigger_examples=Новости&worry_chain=Прокручиваю&type2_worry=Не смогу остановиться&coping=suppress&coping=reassurance&coping_other=" $B/formulation | cut -d' ' -f1)" 200 "концептуализация сохранена"
 for t in uncontrollability danger usefulness; do ok "$(c -d "type=$t&text=Тест $t&percent=80" "$B/beliefs?/add" | cut -d' ' -f1)" 200 "убеждение $t"; done
 ok "$(c -d "id=1&percent=70" "$B/beliefs?/rate" | cut -d' ' -f1)" 200 "переоценка убеждения"
 ok "$(c -d "percent=80&type=danger&text=" "$B/beliefs?/add" | cut -d' ' -f1)" 400 "пустое убеждение отклонено"
+c $B/ >/dev/null; has "Пройдите GAD-7"; c $B/beliefs >/dev/null; has "Дальше по этапу"; has "Пройдите GAD-7"
 ok "$(c -d "q0=1&q1=2&q2=1&q3=0&q4=3&q5=1&q6=2" $B/scales | cut -d' ' -f1)" 303 "GAD-7 сохранена"
 c $B/scales >/dev/null; has "10 из 21"
+c $B/ >/dev/null; has "Этап 1 пройден"; has "Перейти на этап 2"
 c $B/stage >/dev/null; has "Перейти на этап 2"
 ok "$(c -d "" "$B/stage?/advance" | cut -d' ' -f1)" 303 "переход 1 → 2"
 echo "4. Этап 2"
 c $B/ >/dev/null; has "Отстранённая осознанность"; has "Заметил триггер"
+c $B/ >/dev/null; has "Сейчас на этапе"; has "Отмечайте триггеры"; has "новое"
 for i in $(seq 1 10); do c -d "kind=trigger&postponed=yes&note=мысль $i&back=/" "$B/diary?/add" >/dev/null; done
 c -d "kind=worry_window&wanted_to_worry=no&minutes_used=5&note=" "$B/diary?/add" >/dev/null
 c "$B/diary?kind=trigger" >/dev/null; has "мысль 10"

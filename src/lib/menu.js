@@ -14,6 +14,7 @@ export function menuSections(stage, expFrom = 3) {
 		{
 			title: 'Практика',
 			items: [
+				{ href: '/daily', label: 'Утро и вечер', from: 1 },
 				{ href: '/window', label: 'Вечернее окно', from: 2 },
 				{ href: '/exercises', label: 'Упражнения', from: 2 },
 				{ href: '/experiments', label: 'Эксперименты', from: expFrom },

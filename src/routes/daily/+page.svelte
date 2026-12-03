@@ -1,0 +1,310 @@
+<script>
+	import { enhance } from '$app/forms';
+	import { onMount, tick } from 'svelte';
+	import { createVoice, readSpeaker, chunks } from '$lib/speak.js';
+	import { startRecording, transcribe } from '$lib/recorder.js';
+
+	let { data, form } = $props();
+
+	let model = $state(data.defaultModel);
+	let text = $state('');
+	let pending = $state(null); // текст, который сейчас отправляется
+	let busy = $state(false);
+
+	// Озвучка ответов (тот же выбор, что в «Разговоре» и «Разборе»)
+	const voice = createVoice();
+	let voiceOn = $state(false);
+	let speaking = $state(false);
+	let voiceError = $state('');
+
+	function setVoiceOn() {
+		try {
+			localStorage.setItem('talk.voice', voiceOn ? '1' : '0');
+		} catch {
+			/* без запоминания */
+		}
+		if (!voiceOn) stopVoice();
+	}
+
+	async function speak(said) {
+		voiceError = '';
+		speaking = true;
+		try {
+			const parts = chunks(said);
+			const speaker = readSpeaker();
+			parts.forEach((p) => voice.preload(p, speaker));
+			for (const p of parts) await voice.say(p, speaker);
+		} catch (e) {
+			voiceError = 'Озвучка не получилась: ' + e.message;
+		} finally {
+			speaking = false;
+		}
+	}
+
+	function replay(said) {
+		voice.stop();
+		voice.unlock(); // прямо в нажатии — иначе iPhone не даст звук
+		speak(said);
+	}
+
+	function stopVoice() {
+		voice.stop();
+		speaking = false;
+	}
+
+	// Микрофон: запись → распознавание → текст дописывается в поле ответа
+	let rec = null;
+	let micMode = $state('idle'); // idle | starting | rec | busy
+	let micSec = $state(0);
+	let micError = $state('');
+	let micTimer;
+
+	async function toggleMic() {
+		micError = '';
+		if (micMode === 'rec') return stopMic();
+		if (micMode !== 'idle') return;
+		stopVoice();
+		micMode = 'starting';
+		try {
+			rec = await startRecording();
+		} catch (e) {
+			micError = 'Не записалось: ' + e.message;
+			micMode = 'idle';
+			return;
+		}
+		micMode = 'rec';
+		micSec = 0;
+		micTimer = setInterval(() => ++micSec >= 180 && stopMic(), 1000);
+	}
+
+	async function stopMic() {
+		clearInterval(micTimer);
+		micMode = 'busy';
+		try {
+			const said = await transcribe(await rec.stop());
+			if (!said) micError = 'Не расслышал — попробуйте ещё раз.';
+			else text = text.trim() ? text.replace(/\s*$/, ' ') + said : said;
+		} catch (e) {
+			micError = 'Не получилось распознать: ' + e.message;
+		} finally {
+			rec = null;
+			micMode = 'idle';
+		}
+	}
+
+	const isMorning = $derived(data.kind === 'morning');
+	const messages = $derived(data.daily?.messages ?? []);
+	const userTurns = $derived(messages.filter((m) => m.role === 'user').length);
+	const s = $derived(data.daily?.saved_at ? data.daily.summary : null);
+
+	onMount(() => {
+		try {
+			const m = localStorage.getItem('talk.model');
+			if (m && data.models.some((x) => x.id === m && x.available)) model = m;
+			voiceOn = localStorage.getItem('talk.voice') === '1';
+		} catch {
+			/* без запоминания */
+		}
+		return () => {
+			voice.stop();
+			clearInterval(micTimer);
+			rec?.stop();
+		};
+	});
+
+	async function scrollDown() {
+		await tick();
+		window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+	}
+
+	const sending = ({ formData }) => {
+		busy = true;
+		pending = formData.get('finish') ? data.finishText : String(formData.get('text') ?? '') || null;
+		text = '';
+		stopVoice();
+		if (voiceOn) voice.unlock(); // прямо в нажатии — иначе iPhone не даст звук
+		scrollDown();
+		return async ({ update, result }) => {
+			await update({ reset: false });
+			busy = false;
+			pending = null;
+			scrollDown();
+			const last = data.daily?.messages?.at(-1);
+			if (voiceOn && result.type === 'success' && last?.role === 'assistant') speak(last.content);
+		};
+	};
+</script>
+
+<h1>{data.kindLabel}</h1>
+
+<nav class="tabs">
+	<a href="/daily?kind=morning" class:on={isMorning}>Утро</a>
+	<a href="/daily?kind=evening" class:on={!isMorning}>Вечер</a>
+</nav>
+
+<p class="lead">
+	{isMorning
+		? '3–5 минут: как самочувствие, что сегодня по этапу и один «якорь», чтобы не терять нить днём.'
+		: '2–3 минуты о том, как прошёл день: окно, триггеры, упражнение, сработал ли якорь. Не о самих тревогах.'}
+</p>
+
+{#if data.daily || pending !== null}
+	<div class="chat">
+		{#each messages as m}
+			<div class="msg {m.role}">
+				<div style="white-space: pre-wrap">{m.content}</div>
+				{#if m.recorded?.length}<div class="rated">Записал в дневник: {m.recorded.join(', ')}.</div>{/if}
+				{#if m.role === 'assistant' && m.modelLabel}
+					<div class="meta">
+						{m.modelLabel} · {(m.ms / 1000).toFixed(1).replace('.', ',')} с ·
+						<button type="button" class="link small" onclick={() => replay(m.content)}>▶ прослушать</button>
+					</div>
+				{/if}
+			</div>
+		{/each}
+		{#if pending}<div class="msg user"><div style="white-space: pre-wrap">{pending}</div></div>{/if}
+		{#if busy}<div class="msg assistant muted">Думаю…</div>{/if}
+	</div>
+{/if}
+
+{#if form?.error}<p class="error">{form.error}</p>{/if}
+
+{#if s}
+	<div class="card result">
+		{#if isMorning}
+			<h2>План на сегодня</h2>
+			{#if s.mood}<p class="small muted">Самочувствие: {s.mood}{s.mood_score != null ? ` · ${s.mood_score}/10` : ''}</p>{/if}
+			{#if s.plan?.length}<ul>{#each s.plan as x}<li>{x}</li>{/each}</ul>{/if}
+			{#if s.anchor}<p><b>Якорь:</b> {s.anchor}</p>{/if}
+			<p class="small muted">План виден на главной весь день.</p>
+		{:else}
+			<h2>Итог дня</h2>
+			{#if s.note}<p>{s.note}</p>{/if}
+			{#if s.anchor_worked != null}<p class="small">Якорь {s.anchor_worked ? 'сработал' : 'не сработал'}.</p>{/if}
+			{#if s.anchor_next}<p class="small"><b>Якорь на завтра:</b> {s.anchor_next}</p>{/if}
+			<p class="small muted">Записано в дневник. Завтра утром модель это увидит.</p>
+		{/if}
+		<p><a href="/" class="btn big">На главную</a></p>
+	</div>
+{:else if !data.daily && !busy}
+	<form method="POST" action="?/say" use:enhance={sending} class="card">
+		<input type="hidden" name="model" value={model} />
+		<input type="hidden" name="kind" value={data.kind} />
+		<input type="hidden" name="text" value="" />
+		<button type="submit" class="big">{isMorning ? 'Начать утреннее дейли' : 'Подвести итог дня'}</button>
+		{#if !isMorning && !data.otherDone}<p class="small muted">Утреннего дейли сегодня не было — ничего страшного, итог дня можно подвести и без него.</p>{/if}
+	</form>
+{:else}
+	<form method="POST" action="?/say" use:enhance={sending} class="card">
+		<input type="hidden" name="model" value={model} />
+		<input type="hidden" name="kind" value={data.kind} />
+		<button type="button" class="big mic" class:on={micMode === 'rec'} onclick={toggleMic} disabled={busy || micMode === 'starting' || micMode === 'busy'}>
+			{micMode === 'rec' ? `■ Готово (${micSec} с)` : micMode === 'starting' ? 'Включаю микрофон…' : micMode === 'busy' ? 'Распознаю…' : '🎤 Сказать голосом'}
+		</button>
+		{#if micError}<p class="error small">{micError}</p>{/if}
+		<textarea name="text" data-novoice="1" bind:value={text} placeholder="Ваш ответ — голосом (кнопка выше) или текстом. Перед отправкой можно поправить." disabled={busy}></textarea>
+		<div class="row" style="margin-top: 8px">
+			<button type="submit" disabled={busy || !text.trim()}>Ответить</button>
+			{#if userTurns >= 2}
+				<button type="submit" name="finish" value="1" class="secondary" disabled={busy}>Подвести итог</button>
+			{/if}
+		</div>
+	</form>
+{/if}
+
+{#if data.daily}
+	<form
+		method="POST"
+		action="?/restart"
+		use:enhance
+		onsubmit={(e) =>
+			confirm(isMorning ? 'Начать утреннее дейли заново? Этот разговор удалится.' : 'Начать итог дня заново? Разговор удалится, записи в дневнике останутся.') ||
+			e.preventDefault()}
+	>
+		<input type="hidden" name="kind" value={data.kind} />
+		<button type="submit" class="link small">Начать заново</button>
+	</form>
+{/if}
+
+<p class="small row" style="align-items: center">
+	<label style="margin: 0"><input type="checkbox" bind:checked={voiceOn} onchange={setVoiceOn} style="width: auto" /> 🔊 Озвучивать ответы</label>
+	{#if speaking}<button type="button" class="secondary" onclick={stopVoice}>Стоп</button>{/if}
+</p>
+{#if voiceError}<p class="error small">{voiceError}</p>{/if}
+
+<details class="small muted">
+	<summary>Как это устроено</summary>
+	<p>
+		Модель видит этап, следующий шаг, ваши записи за вчера и сегодня и прошлые утро и вечер. О содержании тревог она не
+		говорит и не успокаивает — в методе Уэллса это поддерживает беспокойство; вместо этого — как идёт практика. Время
+		напоминаний — в «Настройки → Напоминания».
+	</p>
+	<p>
+		Модель:
+		<select bind:value={model} style="width: auto">
+			{#each data.models as m}<option value={m.id} disabled={!m.available}>{m.label}</option>{/each}
+		</select>
+	</p>
+</details>
+
+<style>
+	.tabs {
+		display: flex;
+		gap: 8px;
+		margin: 8px 0 12px;
+		flex-wrap: wrap;
+	}
+	.tabs a {
+		padding: 6px 12px;
+		border-radius: 999px;
+		border: 1px solid var(--line);
+		text-decoration: none;
+	}
+	.tabs a.on {
+		background: var(--accent-text);
+		font-weight: 600;
+	}
+	.chat {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		margin: 12px 0;
+	}
+	.msg {
+		max-width: 88%;
+		padding: 10px 12px;
+		border-radius: 14px;
+		background: var(--card);
+		border: 1px solid var(--line);
+	}
+	.msg.user {
+		align-self: flex-end;
+		background: var(--accent-text);
+	}
+	.mic {
+		width: 100%;
+		margin-bottom: 8px;
+	}
+	.mic.on {
+		background: #c0392b;
+		border-color: #c0392b;
+		color: #fff;
+	}
+	.rated {
+		margin-top: 8px;
+		padding-top: 6px;
+		border-top: 1px dashed var(--line);
+		font-size: 0.9rem;
+	}
+	.meta {
+		font-size: 0.75rem;
+		opacity: 0.6;
+		margin-top: 4px;
+	}
+	.result {
+		border-color: var(--accent);
+	}
+	.result h2 {
+		margin-top: 0;
+	}
+</style>

@@ -123,6 +123,27 @@ export function stageData(stage) {
 		const u = parse(r.user_summary, {});
 		out.push(`Итог этапа ${r.stage}: понял — ${cut(u.learned)}; трудно — ${cut(u.still_hard)}; дальше — ${cut(u.next_focus)}`);
 	}
+	// Утро и вечер с моделью на этом этапе: план, якорь, сработал ли он, наблюдения дня
+	const dailies = db.prepare('SELECT kind, day, summary FROM daily_checkins WHERE saved_at IS NOT NULL AND started_at >= ? ORDER BY day, kind DESC').all(started);
+	if (dailies.length) {
+		const evenings = dailies.filter((r) => r.kind === 'evening').map((r) => parse(r.summary, {}));
+		const rated = evenings.filter((s) => s.anchor_worked != null);
+		out.push(
+			`Утро и вечер с моделью на этапе: утренних дейли — ${dailies.length - evenings.length}, итогов дня — ${evenings.length}` +
+				(rated.length ? `; якорь сработал в ${rated.filter((s) => s.anchor_worked).length} из ${rated.length} дней.` : '.') +
+				'\n' +
+				dailies
+					.slice(-14)
+					.map((r) => {
+						const s = parse(r.summary, {});
+						const d = r.day.slice(8, 10) + '.' + r.day.slice(5, 7);
+						return r.kind === 'morning'
+							? `- утро ${d}: самочувствие — ${cut(s.mood, 100) || '—'}${s.mood_score != null ? ` (${s.mood_score}/10)` : ''}; якорь — ${cut(s.anchor, 150) || '—'}`
+							: `- вечер ${d}: ${cut(s.note, 250) || '—'}; якорь ${s.anchor_worked === true ? 'сработал' : s.anchor_worked === false ? 'не сработал' : '—'}`;
+					})
+					.join('\n')
+		);
+	}
 	const mids = db.prepare("SELECT saved_at, user_summary FROM stage_reviews WHERE saved_at IS NOT NULL AND kind = 'interim' AND stage = ? AND saved_at >= ? ORDER BY id").all(stage, started);
 	for (const r of mids) {
 		const u = parse(r.user_summary, {});

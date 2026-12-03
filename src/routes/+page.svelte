@@ -41,6 +41,14 @@
 	</div>
 {/if}
 
+{#if data.plan}
+	<a class="card dayplan" href="/daily?kind=morning">
+		<p class="small muted label">План на сегодня · из утреннего дейли</p>
+		{#if data.plan.plan?.length}<ul>{#each data.plan.plan as x}<li>{x}</li>{/each}</ul>{/if}
+		{#if data.plan.anchor}<p class="anchor"><b>Якорь:</b> {data.plan.anchor}</p>{/if}
+	</a>
+{/if}
+
 {#if data.n === 11}
 	<div class="card">
 		<h2 style="margin-top: 0">Еженедельная проверка</h2>
@@ -100,6 +108,19 @@
 	}
 	.label {
 		margin: 0;
+	}
+	.dayplan {
+		display: block;
+		text-decoration: none;
+		color: var(--text);
+		border-color: var(--accent2);
+	}
+	.dayplan ul {
+		margin: 6px 0;
+		padding-left: 20px;
+	}
+	.dayplan .anchor {
+		margin: 6px 0 0;
 	}
 	.welcome h2,
 	.next h2 {

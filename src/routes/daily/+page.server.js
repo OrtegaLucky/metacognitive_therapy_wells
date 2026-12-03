@@ -1,0 +1,40 @@
+// Экран «Утро и вечер»: утреннее дейли и итог дня — короткие разговоры с моделью (src/lib/server/daily.js).
+// ?kind=morning | evening; без него — по времени суток.
+import { fail } from '@sveltejs/kit';
+import { LlmError, DEFAULT_MODEL, modelList } from '$lib/server/llm.js';
+import { getDaily, dailyStep, restartDaily, kindOf, DAILY_KINDS, FINISH_TEXT } from '$lib/server/daily.js';
+
+export function load({ url }) {
+	const kind = kindOf(url.searchParams.get('kind'));
+	const other = getDaily(kind === 'morning' ? 'evening' : 'morning');
+	return {
+		kind,
+		kindLabel: DAILY_KINDS[kind],
+		daily: getDaily(kind),
+		otherDone: !!other?.saved_at,
+		models: modelList(),
+		defaultModel: DEFAULT_MODEL,
+		finishText: FINISH_TEXT
+	};
+}
+
+const txt = (fd, n, max = 4000) => String(fd.get(n) ?? '').trim().slice(0, max);
+const kindFrom = (fd) => (fd.get('kind') === 'evening' ? 'evening' : 'morning');
+
+export const actions = {
+	say: async ({ request }) => {
+		const fd = await request.formData();
+		const model = txt(fd, 'model', 64);
+		if (!modelList().some((m) => m.id === model && m.available)) return fail(400, { error: 'Эта модель недоступна.' });
+		try {
+			await dailyStep(fd.get('finish') ? FINISH_TEXT : txt(fd, 'text'), model, kindFrom(fd));
+		} catch (e) {
+			return fail(e instanceof LlmError ? 502 : 400, { error: e.message });
+		}
+		return { said: true };
+	},
+	restart: async ({ request }) => {
+		restartDaily(kindFrom(await request.formData()));
+		return { restarted: true };
+	}
+};

@@ -24,11 +24,11 @@ async function call(token, method, body) {
 	return out.result;
 }
 
-/** Сообщение; buttons — [{ text, data }] — кнопки под сообщением, каждая в своей строке. */
+/** Сообщение; buttons — [{ text, data } | { text, url }] — кнопки под сообщением, каждая в своей строке. */
 export async function sendTelegram(token, chatId, text, buttons = []) {
 	if (!chatId) throw new Error('не указан Telegram chat id в настройках');
 	const body = { chat_id: chatId, text, disable_web_page_preview: true };
-	if (buttons.length) body.reply_markup = { inline_keyboard: buttons.map((b) => [{ text: b.text, callback_data: b.data }]) };
+	if (buttons.length) body.reply_markup = { inline_keyboard: buttons.map((b) => [b.url ? { text: b.text, url: b.url } : { text: b.text, callback_data: b.data }]) };
 	return call(token, 'sendMessage', body);
 }
 
@@ -40,6 +40,8 @@ export const editText = (token, chatId, messageId, text) =>
 
 /** Тексты напоминаний. Ссылка ведёт сразу на нужный экран. ctx: { triggersToday }. */
 export function reminderText(kind, origin, ctx = {}) {
+	if (kind === 'morning') return `Доброе утро! Утреннее дейли — 3–5 минут: самочувствие, план на день и якорь.\n${origin}/daily?kind=morning`;
+	if (kind === 'evening') return `Итог дня — 2–3 минуты: как прошёл день, окно, триггеры и сработал ли якорь.\n${origin}/daily?kind=evening`;
 	if (kind === 'trigger')
 		return `Был триггер? Скажите себе «подумаю об этом вечером» и отметьте.${ctx.triggersToday ? `\nСегодня отмечено: ${ctx.triggersToday}.` : ''}\n${origin}/`;
 	if (kind === 'worry_window') return `Время вечернего окна. Хочется ли ещё беспокоиться о том, что вы отложили днём?\n${origin}/window`;

@@ -82,7 +82,8 @@
 		{:else}
 			<p>Желания беспокоиться не было. Заметьте: то, что днём казалось срочным, к вечеру часто теряет силу.</p>
 		{/if}
-		<p><a href="/" class="btn big">На главную</a></p>
+		<p><a href="/daily?kind=evening" class="btn big">Подвести итог дня — 2–3 минуты</a></p>
+		<p><a href="/" class="btn secondary" style="width: 100%">На главную</a></p>
 	</div>
 {:else}
 	<p class="lead">

@@ -1,6 +1,7 @@
 // Напоминания в Telegram (SPEC 8). Запускается таймером mct-remind.timer каждую минуту.
-// 1) Забирает нажатия «Остановить на сегодня» под прошлыми сообщениями.
-// 2) По правилам (Настройки → Напоминания) шлёт то, чему пришло время (окно 10 минут). Совпавшие — одним сообщением.
+// 1) Забирает нажатия кнопок под прошлыми сообщениями: «Через 15 минут» и «Остановить на сегодня».
+// 2) По правилам (Настройки → Напоминания) шлёт то, чему пришло время (окно 10 минут), и отложенное на 15 минут.
+//    Совпавшие — одним сообщением.
 // Базу только читает (её держит приложение); отметки об отправке и остановках — в reminders-sent.json рядом с базой.
 // Запуск вручную: node --env-file=/opt/mct/.env scripts/remind.js [--dry-run]
 import Database from 'better-sqlite3-multiple-ciphers';
@@ -40,6 +41,12 @@ const today = Object.fromEntries(
 const recentReview = db.prepare('SELECT count(*) AS c FROM stage_reviews WHERE saved_at >= ?').get(threeDays).c > 0;
 const recentGad = db.prepare("SELECT count(*) AS c FROM scales WHERE kind = 'gad7' AND taken_at >= ?").get(threeDays).c > 0;
 const openExperiments = db.prepare('SELECT count(*) AS c FROM experiments WHERE completed_at IS NULL AND created_at >= ?').get(p?.started_at ?? '').c;
+let dailyDone = {};
+try {
+	dailyDone = Object.fromEntries(db.prepare('SELECT kind, count(*) AS c FROM daily_checkins WHERE day = ? AND saved_at IS NOT NULL GROUP BY kind').all(day).map((r) => [r.kind, r.c > 0]));
+} catch {
+	/* таблицы ещё нет: приложение не открывало базу после обновления */
+}
 db.close();
 
 let state = {};
@@ -48,9 +55,11 @@ try {
 } catch {
 	/* файла ещё нет */
 }
-if (state.day !== day) state = { day, sent: {}, stopped: {}, offset: state.offset ?? 0 }; // новый день — всё заново
+if (state.day !== day) state = { day, sent: {}, stopped: {}, snoozed: {}, offset: state.offset ?? 0 }; // новый день — всё заново
 state.sent ??= {};
 state.stopped ??= {};
+state.snoozed ??= {}; // 'r<номер правила>' → минута суток, когда напомнить снова
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const save = () => !DRY && fs.writeFileSync(stateFile, JSON.stringify(state), { mode: 0o600 });
 
 let failed = false;
@@ -63,6 +72,20 @@ if (!DRY && token && chat) {
 		for (const u of updates) {
 			state.offset = u.update_id + 1;
 			const q = u.callback_query;
+			// «Через 15 минут»: snz:<номера правил через точку>
+			const z = /^snz:([\d.]+)$/.exec(q?.data ?? '');
+			if (q && z && String(q.message?.chat?.id) === chat) {
+				const at = nowMin + 15;
+				if (at >= 24 * 60) {
+					await answerCallback(token, q.id, 'Сегодня уже поздно — до завтра').catch(() => {});
+					continue;
+				}
+				for (const id of z[1].split('.').filter(Boolean)) state.snoozed[`r${id}`] = at;
+				await answerCallback(token, q.id, `Напомню в ${hhmm(at)}`).catch(() => {});
+				await editText(token, chat, q.message.message_id, `${q.message.text}\n\n⏰ Напомню в ${hhmm(at)}`).catch(() => {});
+				console.log(`[remind] отложено на 15 минут: ${z[1]}`);
+				continue;
+			}
 			const m = /^stop:(\w+)$/.exec(q?.data ?? '');
 			if (!q || !m || String(q.message?.chat?.id) !== chat) continue;
 			const rule = /^r\d+$/.test(m[1]) ? rules.find((r) => `r${r.id}` === m[1]) : null;
@@ -82,11 +105,18 @@ if (!DRY && token && chat) {
 
 // 2. Что пора напомнить
 const stage = p?.current_stage ?? 1;
-const done = { att: !!today.att, worry_window: !!today.worry_window, review: recentReview, gad7: recentGad };
+const done = { att: !!today.att, worry_window: !!today.worry_window, review: recentReview, gad7: recentGad, morning: !!dailyDone.morning, evening: !!dailyDone.evening };
 const due = [];
 for (const r of rules) {
 	if (!r.enabled || stage < ACTIVITIES[r.activity].from) continue;
 	if (state.stopped[`r${r.id}`] || state.stopped[r.activity]) continue;
+	// Отложенное «через 15 минут»: пришло время — напоминаем (если занятие ещё не сделано)
+	const z = state.snoozed[`r${r.id}`];
+	if (z != null && nowMin >= z) {
+		delete state.snoozed[`r${r.id}`];
+		if (!done[r.activity] && !due.some((d) => d.r.activity === r.activity)) due.push({ r, slot: `z${z}` });
+		continue;
+	}
 	if (r.skip_if_done && done[r.activity]) continue;
 	if (r.activity === 'experiment' && !openExperiments) continue; // нечего отмечать
 	const slot = dueSlot(r, nowMin, info);
@@ -98,10 +128,15 @@ for (const r of rules) {
 if (due.length) {
 	const kind = (a) => (a === 'review' ? (stage >= 11 ? 'weekly' : 'interim') : a);
 	const text = due.map(({ r }) => reminderText(kind(r.activity), origin, { triggersToday: today.trigger ?? 0 })).join('\n\n');
-	const buttons = due.map(({ r }) => ({
-		text: due.length > 1 ? `Хватит на сегодня: ${ACTIVITIES[r.activity].short}` : 'Остановить на сегодня',
-		data: `stop:r${r.id}`
-	}));
+	const link = due.length === 1 ? text.split('\n').at(-1) : '';
+	const buttons = [
+		...(link.startsWith('https://') ? [{ text: 'Открыть', url: link }] : []),
+		{ text: 'Через 15 минут', data: `snz:${due.map(({ r }) => r.id).join('.')}` },
+		...due.map(({ r }) => ({
+			text: due.length > 1 ? `Хватит на сегодня: ${ACTIVITIES[r.activity].short}` : 'Остановить на сегодня',
+			data: `stop:r${r.id}`
+		}))
+	];
 	const names = due.map((d) => `${d.r.activity}#${d.r.id}`).join(', ');
 	if (DRY) console.log(`[remind] (пробно) отправил бы: ${names}`);
 	else {

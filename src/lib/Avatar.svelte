@@ -1,19 +1,21 @@
 <!--
 	Временный 2D-аватар (SPEC 12.4): рот открывается по громкости звука, глаза моргают,
 	в режиме «думает» взгляд уходит вверх. Позже заменяется 3D-моделью с тем же интерфейсом:
-	level — громкость 0..1, mode — 'idle' | 'thinking' | 'speaking'.
+	level — громкость 0..1, mode — 'idle' | 'thinking' | 'speaking' | 'listening' (слушает: голова чуть наклонена).
+	В покое — лёгкое «дыхание».
 -->
 <script>
 	let { level = 0, mode = 'idle' } = $props();
 
 	const mouthOpen = $derived(mode === 'speaking' ? 2 + level * 16 : 1.5);
 	const mouthWidth = $derived(mode === 'speaking' ? 22 - level * 4 : 20);
-	const tilt = $derived(mode === 'speaking' ? (level - 0.3) * 3 : 0);
+	const tilt = $derived(mode === 'speaking' ? (level - 0.3) * 3 : mode === 'listening' ? 5 : 0);
 	const look = $derived(mode === 'thinking' ? -5 : 0);
 </script>
 
 <svg viewBox="0 0 200 230" class="avatar" class:thinking={mode === 'thinking'} role="img" aria-label="Аватар-собеседник">
-	<g transform="rotate({tilt} 100 200)">
+	<g class="breathe">
+	<g transform="rotate({tilt} 100 200)" class="head">
 		<!-- шея и плечи -->
 		<path d="M70 190 Q100 205 130 190 L135 230 L65 230 Z" class="skin" />
 		<path d="M20 230 Q30 195 75 192 Q100 205 125 192 Q170 195 180 230 Z" class="cloth" />
@@ -40,6 +42,7 @@
 		<!-- румянец -->
 		<ellipse cx="68" cy="130" rx="9" ry="5" class="blush" />
 		<ellipse cx="132" cy="130" rx="9" ry="5" class="blush" />
+	</g>
 	</g>
 </svg>
 
@@ -72,4 +75,13 @@
 		96% { transform: scaleY(0.1); }
 	}
 	.thinking .eyes { animation-duration: 2.5s; }
+	.head { transition: transform 0.3s; }
+	.breathe { animation: breathe 5s ease-in-out infinite; }
+	@keyframes breathe {
+		0%, 100% { transform: translateY(0); }
+		50% { transform: translateY(2px); }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.breathe, .eyes { animation: none; }
+	}
 </style>

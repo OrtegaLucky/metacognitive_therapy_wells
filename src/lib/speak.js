@@ -2,7 +2,8 @@
 // unlock() вызывать прямо в обработчике нажатия — иначе iPhone не даст звук.
 import { unlockAudio, ensureRunning } from '$lib/audio.js';
 
-export function createVoice() {
+/** onLevel(0..1) — громкость речи на каждом кадре (для аватара); после фразы — 0. */
+export function createVoice({ onLevel } = {}) {
 	let unlocked = null;
 	let current = null;
 	let stopped = false;
@@ -49,8 +50,28 @@ export function createVoice() {
 			await new Promise((resolve) => {
 				current = c.createBufferSource();
 				current.buffer = buf;
-				current.connect(c.destination);
-				current.onended = resolve;
+				let raf = 0;
+				if (onLevel) {
+					// Через анализатор: громкость → рот аватара
+					const an = c.createAnalyser();
+					an.fftSize = 1024;
+					current.connect(an);
+					an.connect(c.destination);
+					const s = new Float32Array(an.fftSize);
+					const loop = () => {
+						an.getFloatTimeDomainData(s);
+						let sum = 0;
+						for (const v of s) sum += v * v;
+						onLevel(Math.min(1, Math.sqrt(sum / s.length) * 6));
+						raf = requestAnimationFrame(loop);
+					};
+					loop();
+				} else current.connect(c.destination);
+				current.onended = () => {
+					cancelAnimationFrame(raf);
+					onLevel?.(0);
+					resolve();
+				};
 				current.start();
 			});
 		},

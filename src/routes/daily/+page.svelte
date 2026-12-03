@@ -3,8 +3,13 @@
 	import { onMount, tick } from 'svelte';
 	import { createVoice, readSpeaker, chunks } from '$lib/speak.js';
 	import { startRecording, transcribe } from '$lib/recorder.js';
+	import Avatar from '$lib/Avatar.svelte';
 
 	let { data, form } = $props();
+
+	// Аватар: у каждой реплики модели — лицо; «живое» — у той, что сейчас звучит, и у последней
+	let level = $state(0);
+	let speakingIdx = $state(-1);
 
 	let model = $state(data.defaultModel);
 	let text = $state('');
@@ -12,7 +17,7 @@
 	let busy = $state(false);
 
 	// Озвучка ответов (тот же выбор, что в «Разговоре» и «Разборе»)
-	const voice = createVoice();
+	const voice = createVoice({ onLevel: (v) => (level = level * 0.4 + v * 0.6) });
 	let voiceOn = $state(false);
 	let speaking = $state(false);
 	let voiceError = $state('');
@@ -26,9 +31,10 @@
 		if (!voiceOn) stopVoice();
 	}
 
-	async function speak(said) {
+	async function speak(said, idx) {
 		voiceError = '';
 		speaking = true;
+		speakingIdx = idx;
 		try {
 			const parts = chunks(said);
 			const speaker = readSpeaker();
@@ -37,19 +43,25 @@
 		} catch (e) {
 			voiceError = 'Озвучка не получилась: ' + e.message;
 		} finally {
-			speaking = false;
+			if (speakingIdx === idx) {
+				speaking = false;
+				speakingIdx = -1;
+				level = 0;
+			}
 		}
 	}
 
-	function replay(said) {
+	function replay(said, idx) {
 		voice.stop();
 		voice.unlock(); // прямо в нажатии — иначе iPhone не даст звук
-		speak(said);
+		speak(said, idx);
 	}
 
 	function stopVoice() {
 		voice.stop();
 		speaking = false;
+		speakingIdx = -1;
+		level = 0;
 	}
 
 	// Микрофон: запись → распознавание → текст дописывается в поле ответа
@@ -96,6 +108,9 @@
 	const messages = $derived(data.daily?.messages ?? []);
 	const userTurns = $derived(messages.filter((m) => m.role === 'user').length);
 	const s = $derived(data.daily?.saved_at ? data.daily.summary : null);
+	const lastIdx = $derived(messages.findLastIndex((m) => m.role === 'assistant'));
+	// Говорит — та реплика, что звучит; последняя слушает, пока вы диктуете
+	const faceMode = (i) => (i === speakingIdx ? 'speaking' : i === lastIdx && micMode === 'rec' ? 'listening' : 'idle');
 
 	onMount(() => {
 		try {
@@ -129,8 +144,9 @@
 			busy = false;
 			pending = null;
 			scrollDown();
-			const last = data.daily?.messages?.at(-1);
-			if (voiceOn && result.type === 'success' && last?.role === 'assistant') speak(last.content);
+			const list = data.daily?.messages ?? [];
+			const last = list.at(-1);
+			if (voiceOn && result.type === 'success' && last?.role === 'assistant') speak(last.content, list.length - 1);
 		};
 	};
 </script>
@@ -150,20 +166,32 @@
 
 {#if data.daily || pending !== null}
 	<div class="chat">
-		{#each messages as m}
-			<div class="msg {m.role}">
-				<div style="white-space: pre-wrap">{m.content}</div>
-				{#if m.recorded?.length}<div class="rated">Записал в дневник: {m.recorded.join(', ')}.</div>{/if}
-				{#if m.role === 'assistant' && m.modelLabel}
-					<div class="meta">
-						{m.modelLabel} · {(m.ms / 1000).toFixed(1).replace('.', ',')} с ·
-						<button type="button" class="link small" onclick={() => replay(m.content)}>▶ прослушать</button>
+		{#each messages as m, i}
+			{#if m.role === 'assistant'}
+				<div class="said">
+					<div class="face"><Avatar level={i === speakingIdx ? level : 0} mode={faceMode(i)} /></div>
+					<div class="msg assistant">
+						<div style="white-space: pre-wrap">{m.content}</div>
+						{#if m.recorded?.length}<div class="rated">Записал в дневник: {m.recorded.join(', ')}.</div>{/if}
+						{#if m.modelLabel}
+							<div class="meta">
+								{m.modelLabel} · {(m.ms / 1000).toFixed(1).replace('.', ',')} с ·
+								<button type="button" class="link small" onclick={() => replay(m.content, i)}>{i === speakingIdx ? '🔊 звучит' : '▶ прослушать'}</button>
+							</div>
+						{/if}
 					</div>
-				{/if}
-			</div>
+				</div>
+			{:else}
+				<div class="msg user"><div style="white-space: pre-wrap">{m.content}</div></div>
+			{/if}
 		{/each}
 		{#if pending}<div class="msg user"><div style="white-space: pre-wrap">{pending}</div></div>{/if}
-		{#if busy}<div class="msg assistant muted">Думаю…</div>{/if}
+		{#if busy}
+			<div class="said">
+				<div class="face"><Avatar mode="thinking" /></div>
+				<div class="msg assistant muted">Думаю…</div>
+			</div>
+		{/if}
 	</div>
 {/if}
 
@@ -191,6 +219,7 @@
 		<input type="hidden" name="model" value={model} />
 		<input type="hidden" name="kind" value={data.kind} />
 		<input type="hidden" name="text" value="" />
+		<div class="hero"><Avatar /></div>
 		<button type="submit" class="big">{isMorning ? 'Начать утреннее дейли' : 'Подвести итог дня'}</button>
 		{#if !isMorning && !data.otherDone}<p class="small muted">Утреннего дейли сегодня не было — ничего страшного, итог дня можно подвести и без него.</p>{/if}
 	</form>
@@ -280,6 +309,42 @@
 	.msg.user {
 		align-self: flex-end;
 		background: var(--accent-text);
+	}
+	/* Реплика модели: лицо слева, как в мессенджере */
+	.said {
+		display: flex;
+		align-items: flex-end;
+		gap: 8px;
+		max-width: 94%;
+	}
+	.said .msg {
+		max-width: none;
+		flex: 1;
+	}
+	/* Кадр по голове: рисунок с плечами увеличен и сдвинут, плечи остаются за кругом */
+	.face :global(svg.avatar),
+	.hero :global(svg.avatar) {
+		width: 140%;
+		max-width: none;
+		margin: -14% 0 0 -20%;
+	}
+	.face {
+		flex: none;
+		width: 60px;
+		height: 60px;
+		border-radius: 50%;
+		overflow: hidden;
+		background: var(--card);
+		border: 1px solid var(--line);
+	}
+	.hero {
+		width: 130px;
+		height: 130px;
+		margin: 4px auto 14px;
+		border-radius: 50%;
+		overflow: hidden;
+		background: var(--bg);
+		border: 1px solid var(--line);
 	}
 	.mic {
 		width: 100%;

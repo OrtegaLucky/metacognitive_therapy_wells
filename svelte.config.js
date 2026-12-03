@@ -13,8 +13,8 @@ export default {
 				'default-src': ['self'],
 				'script-src': ['self'],
 				'style-src': ['self', 'unsafe-inline'],
-				'img-src': ['self', 'data:'],
-				'connect-src': ['self'],
+				'img-src': ['self', 'data:', 'blob:'], // blob: — текстуры внутри модели аватара
+				'connect-src': ['self', 'blob:'],
 				'base-uri': ['self'],
 				'form-action': ['self'],
 				'frame-ancestors': ['none'],

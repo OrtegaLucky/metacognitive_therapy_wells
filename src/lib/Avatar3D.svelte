@@ -24,15 +24,19 @@
 		(async () => {
 			const THREE = await import('three');
 			const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+			const { RoomEnvironment } = await import('three/examples/jsm/environments/RoomEnvironment.js');
 			if (!alive) return;
 
 			const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 			renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 			renderer.toneMapping = THREE.ACESFilmicToneMapping;
 			const scene = new THREE.Scene();
+			const pmrem = new THREE.PMREMGenerator(renderer);
+			scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+			scene.environmentIntensity = 0.9;
 			const camera = new THREE.PerspectiveCamera(22, 1, 0.05, 20);
-			scene.add(new THREE.HemisphereLight(0xffffff, 0x445544, 2.2));
-			const key = new THREE.DirectionalLight(0xfff2e0, 2.2);
+			scene.add(new THREE.HemisphereLight(0xffffff, 0x445544, 0.8));
+			const key = new THREE.DirectionalLight(0xfff2e0, 1.4);
 			key.position.set(0.6, 1.6, 1.4);
 			scene.add(key);
 
@@ -130,6 +134,7 @@
 					blink = p < 1 ? Math.sin(p * Math.PI) : 0;
 					if (p >= 1) nextBlink = now + 2500 + Math.random() * 3500;
 				}
+				blink = Math.max(0.12, blink);
 				setMorph('eyeBlinkLeft', blink, 1);
 				setMorph('eyeBlinkRight', blink, 1);
 

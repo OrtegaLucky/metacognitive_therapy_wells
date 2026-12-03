@@ -1,8 +1,12 @@
 // Голос и сигнал для упражнений и вечернего окна.
 // unlock() вызывать прямо в обработчике нажатия — иначе iPhone не даст звук.
 import { unlockAudio, ensureRunning } from '$lib/audio.js';
+import { createLipsync } from '$lib/lipsync.js';
 
-/** onLevel(0..1) — громкость речи на каждом кадре (для аватара); после фразы — 0. */
+/**
+ * onLevel(level 0..1, shapes) — на каждом кадре речи (для аватара); после фразы — onLevel(0, null).
+ * shapes — формы рта по звуку { aa, ee, ih, oh, ou } (lipsync.js).
+ */
 export function createVoice({ onLevel } = {}) {
 	let unlocked = null;
 	let current = null;
@@ -58,18 +62,20 @@ export function createVoice({ onLevel } = {}) {
 					current.connect(an);
 					an.connect(c.destination);
 					const s = new Float32Array(an.fftSize);
+					const mouth = createLipsync(an);
 					const loop = () => {
 						an.getFloatTimeDomainData(s);
 						let sum = 0;
 						for (const v of s) sum += v * v;
-						onLevel(Math.min(1, Math.sqrt(sum / s.length) * 6));
+						const level = Math.min(1, Math.sqrt(sum / s.length) * 6);
+						onLevel(level, mouth(level));
 						raf = requestAnimationFrame(loop);
 					};
 					loop();
 				} else current.connect(c.destination);
 				current.onended = () => {
 					cancelAnimationFrame(raf);
-					onLevel?.(0);
+					onLevel?.(0, null);
 					resolve();
 				};
 				current.start();

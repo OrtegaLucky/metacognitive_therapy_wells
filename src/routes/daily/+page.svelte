@@ -4,12 +4,25 @@
 	import { createVoice, readSpeaker, chunks } from '$lib/speak.js';
 	import { startRecording, transcribe } from '$lib/recorder.js';
 	import Avatar from '$lib/Avatar.svelte';
+	import Avatar3D from '$lib/Avatar3D.svelte';
 
 	let { data, form } = $props();
 
-	// Аватар: у каждой реплики модели — лицо; «живое» — у той, что сейчас звучит, и у последней
+	// Аватар. 3D — если модель загружена на сервер (и не выбран 2D); иначе 2D-лицо у каждой реплики модели
 	let level = $state(0);
+	let shapes = $state(null);
 	let speakingIdx = $state(-1);
+	let want3d = $state(true);
+	let failed3d = $state(false);
+	const show3d = $derived(data.avatar3d && want3d && !failed3d);
+	function setAvatarMode(v) {
+		want3d = v;
+		try {
+			localStorage.setItem('avatar.mode', v ? '3d' : '2d');
+		} catch {
+			/* без запоминания */
+		}
+	}
 
 	let model = $state(data.defaultModel);
 	let text = $state('');
@@ -17,7 +30,12 @@
 	let busy = $state(false);
 
 	// Озвучка ответов (тот же выбор, что в «Разговоре» и «Разборе»)
-	const voice = createVoice({ onLevel: (v) => (level = level * 0.4 + v * 0.6) });
+	const voice = createVoice({
+		onLevel: (v, sh) => {
+			level = level * 0.4 + v * 0.6;
+			shapes = sh;
+		}
+	});
 	let voiceOn = $state(false);
 	let speaking = $state(false);
 	let voiceError = $state('');
@@ -111,12 +129,14 @@
 	const lastIdx = $derived(messages.findLastIndex((m) => m.role === 'assistant'));
 	// Говорит — та реплика, что звучит; последняя слушает, пока вы диктуете
 	const faceMode = (i) => (i === speakingIdx ? 'speaking' : i === lastIdx && micMode === 'rec' ? 'listening' : 'idle');
+	const stageMode = $derived(speakingIdx >= 0 ? 'speaking' : busy ? 'thinking' : micMode === 'rec' ? 'listening' : 'idle');
 
 	onMount(() => {
 		try {
 			const m = localStorage.getItem('talk.model');
 			if (m && data.models.some((x) => x.id === m && x.available)) model = m;
 			voiceOn = localStorage.getItem('talk.voice') === '1';
+			want3d = localStorage.getItem('avatar.mode') !== '2d';
 		} catch {
 			/* без запоминания */
 		}
@@ -164,12 +184,16 @@
 		: '2–3 минуты о том, как прошёл день: окно, триггеры, упражнение, сработал ли якорь. Не о самих тревогах.'}
 </p>
 
+{#if show3d && !s}
+	<div class="stage3d"><Avatar3D {level} {shapes} mode={stageMode} onfail={() => (failed3d = true)} /></div>
+{/if}
+
 {#if data.daily || pending !== null}
-	<div class="chat">
+	<div class="chat" class:flat={show3d}>
 		{#each messages as m, i}
 			{#if m.role === 'assistant'}
 				<div class="said">
-					<div class="face"><Avatar level={i === speakingIdx ? level : 0} mode={faceMode(i)} /></div>
+					{#if !show3d}<div class="face"><Avatar level={i === speakingIdx ? level : 0} mode={faceMode(i)} /></div>{/if}
 					<div class="msg assistant">
 						<div style="white-space: pre-wrap">{m.content}</div>
 						{#if m.recorded?.length}<div class="rated">Записал в дневник: {m.recorded.join(', ')}.</div>{/if}
@@ -188,7 +212,7 @@
 		{#if pending}<div class="msg user"><div style="white-space: pre-wrap">{pending}</div></div>{/if}
 		{#if busy}
 			<div class="said">
-				<div class="face"><Avatar mode="thinking" /></div>
+				{#if !show3d}<div class="face"><Avatar mode="thinking" /></div>{/if}
 				<div class="msg assistant muted">Думаю…</div>
 			</div>
 		{/if}
@@ -219,7 +243,7 @@
 		<input type="hidden" name="model" value={model} />
 		<input type="hidden" name="kind" value={data.kind} />
 		<input type="hidden" name="text" value="" />
-		<div class="hero"><Avatar /></div>
+		{#if !show3d}<div class="hero"><Avatar /></div>{/if}
 		<button type="submit" class="big">{isMorning ? 'Начать утреннее дейли' : 'Подвести итог дня'}</button>
 		{#if !isMorning && !data.otherDone}<p class="small muted">Утреннего дейли сегодня не было — ничего страшного, итог дня можно подвести и без него.</p>{/if}
 	</form>
@@ -258,7 +282,11 @@
 <p class="small row" style="align-items: center">
 	<label style="margin: 0"><input type="checkbox" bind:checked={voiceOn} onchange={setVoiceOn} style="width: auto" /> 🔊 Озвучивать ответы</label>
 	{#if speaking}<button type="button" class="secondary" onclick={stopVoice}>Стоп</button>{/if}
+	{#if data.avatar3d}
+		<button type="button" class="link small" onclick={() => setAvatarMode(!want3d)}>Аватар: {want3d ? '3D → 2D' : '2D → 3D'}</button>
+	{/if}
 </p>
+{#if failed3d}<p class="small muted">3D-аватар не загрузился — показываю простой.</p>{/if}
 {#if voiceError}<p class="error small">{voiceError}</p>{/if}
 
 <details class="small muted">
@@ -309,6 +337,16 @@
 	.msg.user {
 		align-self: flex-end;
 		background: var(--accent-text);
+	}
+	/* 3D-аватар: прилипает под шапкой, пока листаете разговор */
+	.stage3d {
+		position: sticky;
+		top: 57px;
+		z-index: 5;
+		height: 210px;
+		margin: 0 -16px 8px;
+		background: radial-gradient(ellipse at 50% 35%, var(--card), var(--bg) 75%);
+		border-bottom: 1px solid var(--line);
 	}
 	/* Реплика модели: лицо слева, как в мессенджере */
 	.said {

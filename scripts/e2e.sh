@@ -94,6 +94,7 @@ c "$B/review?kind=interim" >/dev/null; has "Начать промежуточн�
 ok "$(c -d "model=gemini-3.6-flash&kind=interim&text=" "$B/review?/say" | cut -d' ' -f1)" 400 "промежуточный разбор без ключа тоже отказывает"
 c "$B/daily?kind=morning" >/dev/null; has "Начать утреннее дейли"
 ok "$(c -d "model=gemini-3.6-flash&kind=morning&text=" "$B/daily?/say" | cut -d' ' -f1)" 400 "дейли без ключа модели честно отказывает"
+ok "$(c $B/api/avatar | cut -d' ' -f1)" 404 "без модели аватар не отдаётся"
 c "$B/daily?kind=evening" >/dev/null; has "Подвести итог дня"
 c $B/ >/dev/null; has "Утреннее дейли"; has "Итог дня"
 c $B/settings/reminders >/dev/null; has "Утреннее дейли"; has "Итог дня"

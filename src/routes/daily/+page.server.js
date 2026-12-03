@@ -3,6 +3,7 @@
 import { fail } from '@sveltejs/kit';
 import { LlmError, DEFAULT_MODEL, modelList } from '$lib/server/llm.js';
 import { getDaily, dailyStep, restartDaily, kindOf, DAILY_KINDS, FINISH_TEXT } from '$lib/server/daily.js';
+import { hasAvatar3d } from '$lib/server/avatar.js';
 
 export function load({ url }) {
 	const kind = kindOf(url.searchParams.get('kind'));
@@ -12,6 +13,7 @@ export function load({ url }) {
 		kindLabel: DAILY_KINDS[kind],
 		daily: getDaily(kind),
 		otherDone: !!other?.saved_at,
+		avatar3d: hasAvatar3d(),
 		models: modelList(),
 		defaultModel: DEFAULT_MODEL,
 		finishText: FINISH_TEXT

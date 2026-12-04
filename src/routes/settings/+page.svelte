@@ -54,6 +54,27 @@
 	</ul>
 </a>
 
+<div class="card" id="stress">
+	<h2 style="margin-top: 0">Ударения в озвучке</h2>
+	<p class="small muted">Если голос ставит ударение неверно, запишите слово с заглавной ударной буквой — «замОк». Дальше оно всегда будет звучать так.</p>
+	<form method="POST" action="?/stressAdd" class="stress-add">
+		<input name="word" type="text" placeholder="замОк" autocomplete="off" autocapitalize="off" spellcheck="false" data-novoice="1" aria-label="Слово с ударением" />
+		<button type="submit">Добавить</button>
+	</form>
+	{#if form?.stressError}<p class="error">{form.stressError}</p>{/if}
+	{#if form?.stressAdded}<p class="done">Записал: {form.stressAdded}</p>{/if}
+	{#if data.stress.length}
+		<ul class="stress-list">
+			{#each data.stress as s}
+				<li>
+					<span>{@html s.marked.replace(/\+(.)/, '<b class="acc">$1</b>')}</span>
+					<form method="POST" action="?/stressDel"><input type="hidden" name="word" value={s.word} /><button type="submit" class="link small">убрать</button></form>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+</div>
+
 <form method="POST" action="?/save" class="card">
 	<label for="c">Telegram chat id</label>
 	<input id="c" name="telegram_chat_id" type="text" inputmode="numeric" data-novoice="1" value={data.profile.telegram_chat_id ?? ''} />
@@ -115,5 +136,31 @@
 	.rem ul {
 		margin: 6px 0 0;
 		padding-left: 18px;
+	}
+	.stress-add {
+		display: flex;
+		gap: 8px;
+	}
+	.stress-add input {
+		flex: 1;
+	}
+	.stress-list {
+		list-style: none;
+		padding: 0;
+		margin: 10px 0 0;
+	}
+	.stress-list li {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding: 4px 0;
+		border-top: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+	}
+	.stress-list form {
+		margin: 0;
+	}
+	:global(.acc) {
+		color: var(--accent);
+		text-transform: uppercase;
 	}
 </style>

@@ -15,11 +15,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import torch
 
-MODEL_PATH = os.environ.get("TTS_MODEL", "/opt/mct/tts-models/v4_ru.pt")
+MODEL_PATH = os.environ.get("TTS_MODEL", "/opt/mct/tts-models/v5_6_ru.pt")
 HOST = os.environ.get("TTS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("TTS_PORT", "3011"))
 SAMPLE_RATE = 24000
-MAX_TEXT = 1000
+MAX_TEXT = 1200  # 1000 символов текста + знаки ударения из словаря
 
 torch.set_num_threads(int(os.environ.get("TTS_THREADS", "2")))
 _t = time.time()

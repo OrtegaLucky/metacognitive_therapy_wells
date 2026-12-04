@@ -139,6 +139,13 @@ c $B/practice >/dev/null; has "Практика №2"
 c "$B/practice?run=1" >/dev/null; has "завершена"; has "Решение или беспокойство"
 c $B/beliefs >/dev/null; grep -q "Тест danger" $T/out.html && { echo "  ✗ убеждения прошлой практики не ушли в архив"; FAIL=1; } || echo "  ✓ убеждения прошлой практики ушли в архив"
 c "$B/diary?kind=problem" >/dev/null; grep -q "беспокойство, отложил" $T/out.html && { echo "  ✗ в дневнике записи прошлой практики"; FAIL=1; } || echo "  ✓ дневник показывает только текущую практику"
+echo "6г. Словарь ударений"
+ok "$(c -d "word=замОк" "$B/settings?/stressAdd" | cut -d' ' -f1)" 200 "ударение записано"
+c $B/settings >/dev/null; has 'зам<b class="acc">о</b>к'
+ok "$(c -d "word=замок" "$B/settings?/stressAdd" | cut -d' ' -f1)" 400 "слово без выделенного ударения отклонено"
+ok "$(c -d "word=два слова" "$B/settings?/stressAdd" | cut -d' ' -f1)" 400 "два слова отклонены"
+ok "$(c -d "word=замок" "$B/settings?/stressDel" | cut -d' ' -f1)" 200 "ударение убрано"
+c $B/settings >/dev/null; grep -q 'class="acc"' $T/out.html && { echo "  ✗ слово не убралось из словаря"; FAIL=1; } || echo "  ✓ слово убрано из словаря"
 echo "7. Заголовки"; curl -s -D - -o /dev/null $B/login | grep -i "access-control" && { echo "  ✗ лишний CORS-заголовок"; FAIL=1; }
 curl -s -D - -o /dev/null -H "Cookie: sid=$(cat $J)" $B/ | grep -iE '^(content-security-policy|x-frame-options|referrer-policy|cache-control):' | cut -c1-90
 curl -s -D - -o /dev/null $B/login | grep -qi "^referrer-policy: no-referrer" && { echo "  ✗ no-referrer ломает формы в браузере (Origin: null)"; FAIL=1; } || echo "  ✓ Referrer-Policy не ломает формы"

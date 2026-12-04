@@ -200,7 +200,7 @@
 						{#if m.modelLabel}
 							<div class="meta">
 								{m.modelLabel} · {(m.ms / 1000).toFixed(1).replace('.', ',')} с ·
-								<button type="button" class="link small" onclick={() => replay(m.content, i)}>{i === speakingIdx ? '🔊 звучит' : '▶ прослушать'}</button>
+								<button type="button" class="link small" onclick={() => replay(m.content, i)}>{i === speakingIdx ? '🔊 звучит' : '▶ прослушать'}</button> · <a class="small" href="/settings#stress">ударение?</a>
 							</div>
 						{/if}
 					</div>

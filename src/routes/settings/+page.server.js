@@ -7,6 +7,7 @@ import { sendTelegram } from '$lib/server/telegram.js';
 import { ACTIVITIES, describe } from '$lib/reminder-rules.js';
 import { loadRules } from '$lib/server/reminders.js';
 import { currentRun, listRuns, restartPractice } from '$lib/server/practice.js';
+import { parseStress, addStress, removeStress, listStress } from '$lib/server/stress.js';
 
 export function load() {
 	const p = getProfile();
@@ -18,11 +19,22 @@ export function load() {
 		reminders: loadRules(getDb())
 			.filter((r) => r.enabled)
 			.map((r) => ({ label: ACTIVITIES[r.activity].label, summary: describe(r) })),
+		stress: listStress(),
 		practice: { number: runs.length, started_at: run.started_at, days: daysSince(run.started_at) + 1, stage: p.current_stage, past: runs.length - 1 }
 	};
 }
 
 export const actions = {
+	stressAdd: async ({ request }) => {
+		const p = parseStress((await request.formData()).get('word'));
+		if (p.error) return fail(400, { stressError: p.error });
+		addStress(p);
+		return { stressAdded: p.marked.replace(/\+(.)/, (_, v) => v.toUpperCase()) };
+	},
+	stressDel: async ({ request }) => {
+		removeStress((await request.formData()).get('word'));
+		return { stressRemoved: true };
+	},
 	theme: async ({ request }) => {
 		const t = String((await request.formData()).get('theme') ?? '');
 		if (!['lime', 'sky'].includes(t)) return fail(400, { error: 'Неизвестная тема.' });

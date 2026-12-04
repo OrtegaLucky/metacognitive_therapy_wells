@@ -2,13 +2,13 @@
 import { hasSession } from '$lib/server/auth.js';
 import { getProfile } from '$lib/server/stages.js';
 
-const THEMES =['lime', 'sky'];
+const THEMES = ['graphite', 'lime', 'sky'];
 function theme() {
 	try {
 		const t = getProfile()?.theme;
-		return THEMES.includes(t) ? t : 'lime';
+		return THEMES.includes(t) ? t : 'graphite';
 	} catch {
-		return 'lime'; // база ещё не открыта (например, до первого входа)
+		return 'graphite'; // база ещё не открыта (например, до первого входа)
 	}
 }
 

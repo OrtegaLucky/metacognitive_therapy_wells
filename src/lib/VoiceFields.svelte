@@ -4,8 +4,11 @@
 	// и сама раскрывает блок. Нажали — запись, ещё раз — распознавание, текст дописывается в поле.
 	// Пока идёт запись или распознавание, отправка формы ждёт текст и уходит сама, когда он готов.
 	// Поля с атрибутом data-novoice (у «Разговора» и «Разбора» свой микрофон) пропускаются.
+	// data-voice="inside" — кнопка внутри поля у правого края (поле «Что откладываю»);
+	// поле внутри [data-voice-top] (всплывающее окно) — кнопка поверх окна.
 	import { onMount, tick } from 'svelte';
 	import { startRecording, transcribe } from '$lib/recorder.js';
+	import Icon from '$lib/Icon.svelte';
 
 	const MAX_SEC = 120;
 	let spots = $state([]); // [{ el, top, left }] — el: поле, куда пойдёт текст
@@ -38,7 +41,13 @@
 			const d = el.closest('details:not([open])');
 			const r = el.getBoundingClientRect();
 			if (!d) {
-				if (visible(r)) list.push({ el, top: r.top + window.scrollY - 38, left: r.right + window.scrollX });
+				const top = !!el.closest('[data-voice-top]');
+				if (visible(r))
+					list.push(
+						el.dataset.voice === 'inside'
+							? { el, inside: true, top: r.top + window.scrollY + (r.height - 40) / 2, left: r.right + window.scrollX - 5, top2: top }
+							: { el, top: r.top + window.scrollY - 38, left: r.right + window.scrollX, top2: top }
+					);
 				continue;
 			}
 			// Спрятано в свёрнутом блоке: одна кнопка на блок, в строке его заголовка
@@ -161,17 +170,18 @@
 </script>
 
 {#each spots as f (f.el)}
-	<div class="mic-wrap" style="top: {f.top}px; left: {f.left}px">
+	<div class="mic-wrap" class:over={f.top2} style="top: {f.top}px; left: {f.left}px">
 		<button
 			type="button"
 			class="mic"
+			class:inside={f.inside}
 			class:on={active === f.el && mode === 'rec'}
 			aria-label={active === f.el && mode === 'rec' ? 'Остановить запись' : 'Сказать голосом'}
 			onmousedown={(e) => e.preventDefault()}
 			onclick={() => toggle(f.el)}
 			disabled={(mode !== 'idle' && active !== f.el) || (active === f.el && (mode === 'starting' || mode === 'busy'))}
 		>
-			{label(f)}
+			{#if active !== f.el}<Icon name="microphone" size={f.inside ? 22 : 18} />{:else if f.inside && mode === 'rec'}<Icon name="player-stop" size={20} />{:else}{label(f)}{/if}
 		</button>
 		{#if error && errorEl === f.el}<div class="err">{error}</div>{/if}
 	</div>
@@ -183,6 +193,9 @@
 		z-index: 15; /* ниже шапки с меню */
 		transform: translateX(-100%);
 	}
+	.mic-wrap.over {
+		z-index: 45;
+	}
 	.mic {
 		min-width: 36px;
 		height: 32px;
@@ -190,17 +203,33 @@
 		border-radius: 16px;
 		border: 1px solid var(--line);
 		background: var(--card);
-		color: var(--text);
+		color: var(--icon);
 		font-size: 0.9rem;
+		font-weight: 400;
 		white-space: nowrap;
+	}
+	.mic.inside {
+		width: 40px;
+		min-width: 40px;
+		height: 40px;
+		padding: 0;
+		border: none;
+		border-radius: 20px;
+		background: transparent;
 	}
 	.mic:disabled {
 		opacity: 0.85;
 	}
+	@keyframes rec {
+		50% {
+			box-shadow: 0 0 0 7px var(--accent-soft);
+		}
+	}
 	.mic.on {
-		background: #c0392b;
-		color: #fff;
-		border-color: #c0392b;
+		background: var(--accent-soft);
+		color: var(--accent);
+		border-color: var(--accent);
+		animation: rec 1.1s ease-in-out infinite;
 	}
 	.err {
 		position: absolute;

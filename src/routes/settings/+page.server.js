@@ -20,11 +20,16 @@ export function load() {
 			.filter((r) => r.enabled)
 			.map((r) => ({ label: ACTIVITIES[r.activity].label, summary: describe(r) })),
 		stress: listStress(),
+		notes: getDb().prepare('SELECT id, created_at, path, text FROM friction_notes ORDER BY id DESC LIMIT 100').all(),
 		practice: { number: runs.length, started_at: run.started_at, days: daysSince(run.started_at) + 1, stage: p.current_stage, past: runs.length - 1 }
 	};
 }
 
 export const actions = {
+	noteDel: async ({ request }) => {
+		getDb().prepare('DELETE FROM friction_notes WHERE id = ?').run(Number((await request.formData()).get('id')));
+		return { noteRemoved: true };
+	},
 	stressAdd: async ({ request }) => {
 		const p = parseStress((await request.formData()).get('word'));
 		if (p.error) return fail(400, { stressError: p.error });
@@ -37,7 +42,7 @@ export const actions = {
 	},
 	theme: async ({ request }) => {
 		const t = String((await request.formData()).get('theme') ?? '');
-		if (!['lime', 'sky'].includes(t)) return fail(400, { error: 'Неизвестная тема.' });
+		if (!['graphite', 'lime', 'sky'].includes(t)) return fail(400, { error: 'Неизвестная тема.' });
 		getDb().prepare('UPDATE profile SET theme = ? WHERE id = 1').run(t);
 		return { themeSaved: true };
 	},

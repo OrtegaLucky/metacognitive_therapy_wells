@@ -32,8 +32,13 @@
 <form method="POST" action="?/theme" class="card">
 	<h2 style="margin-top: 0">Оформление</h2>
 	<div class="themes">
-		<label class="th" class:on={data.profile.theme !== 'sky'} style="background: #141a04; color: #eef2d8">
-			<input type="radio" name="theme" value="lime" checked={data.profile.theme !== 'sky'} onchange={(e) => e.currentTarget.form.requestSubmit()} />
+		<label class="th" class:on={data.profile.theme === 'graphite'} style="background: #272727; color: #ededed">
+			<input type="radio" name="theme" value="graphite" checked={data.profile.theme === 'graphite'} onchange={(e) => e.currentTarget.form.requestSubmit()} />
+			Графит
+			<span class="sw"><i style="background: #ffe400"></i><i style="background: #747474"></i><i style="background: #3a3a3a"></i></span>
+		</label>
+		<label class="th" class:on={data.profile.theme === 'lime'} style="background: #141a04; color: #eef2d8">
+			<input type="radio" name="theme" value="lime" checked={data.profile.theme === 'lime'} onchange={(e) => e.currentTarget.form.requestSubmit()} />
 			Лайм
 			<span class="sw"><i style="background: #d6ce15"></i><i style="background: #9ccb4a"></i><i style="background: #53900f"></i></span>
 		</label>
@@ -45,6 +50,22 @@
 	</div>
 	<noscript><p><button type="submit">Сохранить</button></p></noscript>
 </form>
+
+<div class="card" id="notes">
+	<h2 style="margin-top: 0">Заметки «Неудобно»</h2>
+	<p class="small muted">То, что вы записали кнопкой в правом верхнем углу любого экрана.</p>
+	{#if data.notes.length}
+		{#each data.notes as n}
+			<div class="note">
+				<p class="small muted">{new Date(n.created_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {n.path}</p>
+				<p>{n.text}</p>
+				<form method="POST" action="?/noteDel"><input type="hidden" name="id" value={n.id} /><button class="link" type="submit">удалить</button></form>
+			</div>
+		{/each}
+	{:else}
+		<p class="small muted">Пока заметок нет.</p>
+	{/if}
+</div>
 
 <a class="card rem" href="/settings/reminders">
 	<b>Напоминания ›</b>
@@ -162,5 +183,12 @@
 	:global(.acc) {
 		color: var(--accent);
 		text-transform: uppercase;
+	}
+	.note {
+		border-bottom: 1px solid var(--line);
+		padding: 6px 0;
+	}
+	.note p {
+		margin: 2px 0;
 	}
 </style>

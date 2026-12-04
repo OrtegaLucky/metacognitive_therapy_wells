@@ -106,7 +106,7 @@ function dailyData(kind) {
 	const practice = [];
 	if (enabled.includes('trigger')) practice.push('замечать мысли-триггеры «а вдруг…», откладывать беспокойство до вечера и отмечать в приложении');
 	if (enabled.includes('att')) practice.push(`упражнение внимания, 10–12 минут${at('att')}`);
-	if (enabled.includes('worry_window')) practice.push(`вечернее окно, 15 минут${at('worry_window')}`);
+	if (enabled.includes('worry_window')) practice.push(`время для беспокойства, 15 минут${at('worry_window')}`);
 	if (enabled.includes('problem')) practice.push('«решение или беспокойство?» — когда накатит тревожная мысль');
 	out.push(practice.length ? 'Ежедневная практика этапа:\n' + practice.map((x) => '- ' + x).join('\n') : 'Ежедневной практики на этом этапе ещё нет — задания этапа делаются один раз.');
 
@@ -127,7 +127,7 @@ function dailyData(kind) {
 		)
 		.all(dayStart(shiftDay(today, -7)), dayStart(today));
 	const c = Object.fromEntries(days.map((r) => [r.kind, r.d]));
-	if (practice.length) out.push(`За последние 7 дней (не считая сегодня): триггеры отмечались в ${c.trigger ?? 0} дн., упражнение — в ${c.att ?? 0} дн., вечернее окно — в ${c.worry_window ?? 0} дн.`);
+	if (practice.length) out.push(`За последние 7 дней (не считая сегодня): триггеры отмечались в ${c.trigger ?? 0} дн., упражнение — в ${c.att ?? 0} дн., время для беспокойства — в ${c.worry_window ?? 0} дн.`);
 
 	const recent = db
 		.prepare('SELECT * FROM daily_checkins WHERE saved_at IS NOT NULL AND day >= ? AND day < ? ORDER BY day, kind DESC')
@@ -198,7 +198,7 @@ function recordEvening(db, s, at, stage) {
 	const hadWindow = db.prepare("SELECT 1 FROM journal_entries WHERE kind = 'worry_window' AND created_at >= ?").get(dayStart(mskDay()));
 	if (enabled.includes('worry_window') && s.window && !hadWindow) {
 		ins.run(at, stage, 'worry_window', JSON.stringify({ wanted_to_worry: s.window.wanted, minutes_used: s.window.minutes, note: 'со слов в итоге дня' }));
-		done.push('вечернее окно');
+		done.push('время для беспокойства');
 	}
 	const sentence = (x) => (x ? x.replace(/[.!\s]+$/, '') + '.' : '');
 	const note = [

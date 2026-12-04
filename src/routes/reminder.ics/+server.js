@@ -1,4 +1,4 @@
-// Файл для календаря: ежедневное напоминание о вечернем окне (и об упражнении, если задано время).
+// Файл для календаря: ежедневное напоминание о времени для беспокойства (и об упражнении, если задано время).
 // На iPhone открывается «Календарь» с предложением добавить события — без серверов и ботов.
 import { getDb } from '$lib/server/db.js';
 import { loadRules, firstTime } from '$lib/server/reminders.js';
@@ -45,7 +45,7 @@ export function GET({ url }) {
 		'TZNAME:MSK',
 		'END:STANDARD',
 		'END:VTIMEZONE',
-		...event('worry-window', date, worry, 15, 'Окно для беспокойства', url.origin + '/window')
+		...event('worry-window', date, worry, 15, 'Время для беспокойства', url.origin + '/window')
 	];
 	if (att) {
 		lines.push(...event('exercise', date, att, 5, 'Упражнение на внимание', url.origin + '/exercises'));

@@ -9,7 +9,7 @@ export const BELIEF_LABEL = Object.fromEntries(BELIEF_TYPES.map((t) => [t.id, t.
 
 export const JOURNAL_KINDS = {
 	trigger: 'Заметил триггер',
-	worry_window: 'Вечернее окно',
+	worry_window: 'Время для беспокойства',
 	type2: 'Беспокойство о беспокойстве',
 	att: 'Упражнение на внимание',
 	problem: 'Решение или беспокойство',

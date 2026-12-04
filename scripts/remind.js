@@ -50,6 +50,14 @@ try {
 } catch {
 	/* таблицы ещё нет: приложение не открывало базу после обновления */
 }
+// Этап готов к итогу (момент помечает приложение в scenario_state, см. src/lib/server/now.js)
+let finishReady = null;
+try {
+	const f = JSON.parse(db.prepare('SELECT data FROM scenario_state WHERE key = ?').get(`finish:${p?.current_stage ?? 1}`)?.data ?? '{}');
+	if (f.ready_at && !(f.step >= 1)) finishReady = f;
+} catch {
+	/* таблицы ещё нет */
+}
 db.close();
 
 let state = {};
@@ -58,7 +66,7 @@ try {
 } catch {
 	/* файла ещё нет */
 }
-if (state.day !== day) state = { day, sent: {}, stopped: {}, snoozed: {}, offset: state.offset ?? 0 }; // новый день — всё заново
+if (state.day !== day) state = { day, sent: {}, stopped: {}, snoozed: {}, offset: state.offset ?? 0, finishInvited: state.finishInvited }; // новый день — всё заново
 state.sent ??= {};
 state.stopped ??= {};
 state.snoozed ??= {}; // 'r<номер правила>' → минута суток, когда напомнить снова
@@ -151,6 +159,21 @@ if (due.length) {
 		} catch (e) {
 			failed = true;
 			console.error(`[remind] ${names}: ${e.message}`);
+		}
+	}
+}
+// 3. Приглашение на итог этапа — один раз за этап, днём, если итог ещё не начат
+if (finishReady && state.finishInvited !== stage && nowMin >= 10 * 60 && nowMin < 21 * 60 && token && chat) {
+	if (DRY) console.log('[remind] (пробно) отправил бы приглашение на итог этапа');
+	else {
+		try {
+			await sendTelegram(token, chat, reminderText('finish', origin), [{ text: 'Открыть', url: `${origin}/finish` }]);
+			state.finishInvited = stage;
+			save();
+			console.log(`[remind] приглашение на итог этапа ${stage}`);
+		} catch (e) {
+			failed = true;
+			console.error(`[remind] итог этапа: ${e.message}`);
 		}
 	}
 }

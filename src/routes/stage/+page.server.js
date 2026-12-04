@@ -1,31 +1,10 @@
 // Экран «Мой этап»: о чём этап, задания (условия перехода), разбор, переход. Маршрут курса и история — в «Вся цепочка».
 import { daysSinceReview } from '$lib/server/review.js';
-import fs from 'node:fs';
-import path from 'node:path';
 import { fail, redirect } from '@sveltejs/kit';
 import { getDb } from '$lib/server/db.js';
-import { getStage, getStageHtml, getStages } from '$lib/server/content.js';
+import { getStage, getStageHtml, getStages, stageSpeech as speechParts } from '$lib/server/content.js';
 import { getProfile, checkUnlock, advanceStage, stageStartedAt, daysSince, LAST_STAGE } from '$lib/server/stages.js';
 import { stageBlocks } from '$lib/program.js';
-
-/** Текст этапа для озвучки: без разметки, кусками не длиннее 900 знаков (ограничение службы голоса — 1000). */
-function speechParts(number) {
-	const file = path.resolve('content/stages', `${String(number).padStart(2, '0')}.md`);
-	if (!fs.existsSync(file)) return [];
-	const plain = fs
-		.readFileSync(file, 'utf8')
-		.replace(/^#+\s*/gm, '')
-		.replace(/^>\s*/gm, '')
-		.replace(/^\s*(?:[-*]|\d+\.)\s+/gm, '')
-		.replace(/[*_`]/g, '')
-		.replace(/→/g, ' — ');
-	const parts = [];
-	for (const para of plain.split(/\n\s*\n/).map((p) => p.replace(/\s*\n\s*/g, '. ').replace(/\.\.+/g, '.').trim()).filter(Boolean)) {
-		if (parts.length && (parts.at(-1) + ' ' + para).length <= 900) parts[parts.length - 1] += ' ' + para;
-		else for (let i = 0; i < para.length; i += 900) parts.push(para.slice(i, i + 900));
-	}
-	return parts;
-}
 
 export function load() {
 	const db = getDb();

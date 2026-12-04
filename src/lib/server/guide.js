@@ -13,7 +13,7 @@ const ENTRY = {
 	trigger: { title: 'Отмечайте триггеры', text: 'Заметили мысль «а вдруг…» — скажите себе «подумаю вечером» и отметьте в карточке ниже.', button: 'Отметить триггер', href: '/#trigger' },
 	att: { title: 'Делайте упражнение внимания', text: 'Пара минут в день: тренирует умение переключать внимание.', button: 'Начать упражнение', href: '/exercises' },
 	problem: { title: 'Разбирайте тревожные мысли', text: 'Когда накатит тревожная мысль, проверьте: есть ли конкретный шаг — или это беспокойство, которое можно отложить.', button: 'Решение или беспокойство?', href: '/problem' },
-	worry_window: { title: 'Проводите вечернее окно', text: '15 минут вечером на то, что отложили днём.', button: 'Вечернее окно', href: '/window' }
+	worry_window: { title: 'Время для беспокойства каждый вечер', text: '15 минут вечером на то, что отложили днём.', button: 'Время для беспокойства', href: '/window' }
 };
 
 function describe(it) {
@@ -79,6 +79,26 @@ function describe(it) {
 		default:
 			return { title: it.label, button: 'Открыть', href: it.link ?? '/stage' };
 	}
+}
+
+// Итог этапа (docs/ux/02-journey.md, момент 9): GAD-7, переоценка убеждений, разбор с моделью.
+// Всё остальное — практика этапа. Итог открывается, когда практика выполнена.
+export const FINISH_KEYS = ['gad7', 'rerating', 'review'];
+
+/** Задачи этапа n, разделённые на практику и итог. */
+export function stageTasks(n) {
+	const u = checkUnlock(n);
+	const practice = u.items.filter((i) => !FINISH_KEYS.includes(i.key));
+	const finish = u.items.filter((i) => FINISH_KEYS.includes(i.key));
+	return {
+		hasRule: u.hasRule,
+		ok: u.ok,
+		practice,
+		finish,
+		practiceDone: practice.filter((i) => i.done).length,
+		finishDone: finish.filter((i) => i.done).length,
+		practiceOk: practice.every((i) => i.done)
+	};
 }
 
 /**

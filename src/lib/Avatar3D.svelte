@@ -194,7 +194,7 @@
 
 <div class="a3d" bind:this={box}>
 	<canvas bind:this={canvas} aria-label="Аватар-собеседник"></canvas>
-	{#if !ready}<div class="loading small muted">Загружаю аватар…{progress ? ` ${progress}%` : ''}</div>{/if}
+	{#if !ready}<div class="loading"><div class="skeleton sk"></div><span class="small muted lt">готовлю лицо…{progress ? ` ${progress}%` : ''}</span></div>{/if}
 </div>
 
 <style>
@@ -211,7 +211,15 @@
 	.loading {
 		position: absolute;
 		inset: 0;
-		display: grid;
-		place-items: center;
+	}
+	.sk {
+		position: absolute;
+		inset: 0;
+		border-radius: 0;
+	}
+	.lt {
+		position: absolute;
+		left: 16px;
+		bottom: 12px;
 	}
 </style>

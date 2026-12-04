@@ -141,7 +141,9 @@ export function checkUnlock(stageNumber) {
 
 	if (rule.requires_gad7) {
 		const c = db.prepare("SELECT count(*) AS c FROM scales WHERE kind = 'gad7' AND taken_at >= ?").get(started).c;
-		items.push({ key: 'gad7', label: 'GAD-7 пройдена на этом этапе', done: c > 0, link: '/scales' });
+		const last = db.prepare("SELECT taken_at FROM scales WHERE kind = 'gad7' AND taken_at >= ? ORDER BY taken_at DESC LIMIT 1").get(runStart())?.taken_at;
+		const recent = !!last && daysSince(last) < 14;
+		items.push({ key: 'gad7', label: c > 0 ? 'GAD-7 пройдена на этом этапе' : recent ? 'GAD-7 пройдена меньше 2 недель назад' : 'GAD-7 пройдена на этом этапе', done: c > 0 || recent, link: '/scales' });
 	}
 
 	if (rule.requires_review) {

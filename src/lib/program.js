@@ -8,7 +8,7 @@ export const TOOLS = [
 	{ id: 'beliefs', label: 'Убеждения и их оценка', href: '/beliefs', fromStage: 1 },
 	{ id: 'gad7', label: 'Шкала GAD-7', href: '/scales', fromStage: 1 },
 	{ id: 'trigger', label: 'Заметил триггер → отложил', href: '/', fromStage: 2 },
-	{ id: 'window', label: 'Вечернее окно', href: '/window', fromStage: 2 },
+	{ id: 'window', label: 'Время для беспокойства', href: '/window', fromStage: 2 },
 	{ id: 'train', label: 'Поезд мыслей', href: '/exercises', fromStage: 2 },
 	{ id: 'assoc', label: 'Свободная ассоциация', href: '/exercises', fromStage: 2 },
 	{ id: 'type2', label: 'Отметка «беспокойство о беспокойстве»', href: '/diary?new=type2&back=/', fromStage: 2 },

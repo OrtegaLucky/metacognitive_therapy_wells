@@ -195,6 +195,7 @@
 
 {#if form?.error}<p class="error">{form.error}</p>{/if}
 {#if form?.saved}<p class="done">Итог сохранён. Его видно ниже{isStage ? ' и на странице «Этап»' : ''}.</p>{/if}
+{#if form?.saved && isStage}<a href="/finish" class="btn big" style="margin-bottom: 16px">Вернуться к итогу этапа</a>{/if}
 
 {#if !data.review && !busy}
 	<form method="POST" action="?/say" use:enhance={sending} class="card">

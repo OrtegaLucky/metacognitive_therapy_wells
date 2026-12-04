@@ -3,6 +3,7 @@
 import { json } from '@sveltejs/kit';
 import { ttsBase } from '$lib/server/tts.js';
 import { applyStress } from '$lib/server/stress.js';
+import { numbersToWords } from '$lib/server/numbers.js';
 
 
 export async function POST({ request }) {
@@ -20,7 +21,7 @@ export async function POST({ request }) {
 		res = await fetch(ttsBase() + '/tts', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ text: applyStress(text), speaker: String(body.speaker ?? 'xenia') }),
+			body: JSON.stringify({ text: applyStress(numbersToWords(text)), speaker: String(body.speaker ?? 'xenia') }),
 			signal: AbortSignal.timeout(60_000)
 		});
 	} catch {

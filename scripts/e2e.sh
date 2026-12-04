@@ -146,6 +146,7 @@ ok "$(c -d "word=замок" "$B/settings?/stressAdd" | cut -d' ' -f1)" 400 "с�
 ok "$(c -d "word=два слова" "$B/settings?/stressAdd" | cut -d' ' -f1)" 400 "два слова отклонены"
 ok "$(c -d "word=замок" "$B/settings?/stressDel" | cut -d' ' -f1)" 200 "ударение убрано"
 c $B/settings >/dev/null; grep -q 'class="acc"' $T/out.html && { echo "  ✗ слово не убралось из словаря"; FAIL=1; } || echo "  ✓ слово убрано из словаря"
+node scripts/numbers-test.mjs | sed "s/^/  /"; [ ${PIPESTATUS[0]} = 0 ] || FAIL=1
 echo "7. Заголовки"; curl -s -D - -o /dev/null $B/login | grep -i "access-control" && { echo "  ✗ лишний CORS-заголовок"; FAIL=1; }
 curl -s -D - -o /dev/null -H "Cookie: sid=$(cat $J)" $B/ | grep -iE '^(content-security-policy|x-frame-options|referrer-policy|cache-control):' | cut -c1-90
 curl -s -D - -o /dev/null $B/login | grep -qi "^referrer-policy: no-referrer" && { echo "  ✗ no-referrer ломает формы в браузере (Origin: null)"; FAIL=1; } || echo "  ✓ Referrer-Policy не ломает формы"

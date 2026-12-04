@@ -25,8 +25,15 @@ start() {
 stop() { kill $SRV 2>/dev/null; for i in $(seq 1 40); do kill -0 $SRV 2>/dev/null || break; sleep 0.25; done; }
 c() {
 	local sid=$(cat $J 2>/dev/null)
-	rm -f $T/out.html $T/hdr; touch $T/out.html $T/hdr
-	curl -s -o $T/out.html -D $T/hdr -w '%{http_code} %{redirect_url}\n' ${sid:+-H "Cookie: sid=$sid"} -H "Origin: $B" -H 'Accept: text/html' "$@"
+	local res
+	# 408 — Node решил, что запрос «завис» (в WSL так бывает при скачке часов); запрос не выполнялся, повторяем
+	for try in 1 2 3; do
+		rm -f $T/out.html $T/hdr; touch $T/out.html $T/hdr
+		res=$(curl -s -o $T/out.html -D $T/hdr -w '%{http_code} %{redirect_url}' ${sid:+-H "Cookie: sid=$sid"} -H "Origin: $B" -H 'Accept: text/html' "$@")
+		[ "${res%% *}" = 408 ] || break
+		echo "  (сервер ответил 408, повтор $try)" >&2
+	done
+	echo "$res"
 	local n=$(grep -i '^set-cookie: sid=' $T/hdr | sed -E 's/^[^=]*=([^;]*).*/\1/' | tr -d '\r')
 	if grep -qi '^set-cookie: sid=;' $T/hdr || grep -qi '^set-cookie: sid=.*Max-Age=0' $T/hdr; then rm -f $J; elif [ -n "$n" ]; then echo "$n" > $J; fi
 }

@@ -42,8 +42,11 @@ const recentReview = db.prepare('SELECT count(*) AS c FROM stage_reviews WHERE s
 const recentGad = db.prepare("SELECT count(*) AS c FROM scales WHERE kind = 'gad7' AND taken_at >= ?").get(threeDays).c > 0;
 const openExperiments = db.prepare('SELECT count(*) AS c FROM experiments WHERE completed_at IS NULL AND created_at >= ?').get(p?.started_at ?? '').c;
 let dailyDone = {};
+let question = ''; // вопрос дня из утреннего дейли — повторяем его в напоминании о триггерах
 try {
 	dailyDone = Object.fromEntries(db.prepare('SELECT kind, count(*) AS c FROM daily_checkins WHERE day = ? AND saved_at IS NOT NULL GROUP BY kind').all(day).map((r) => [r.kind, r.c > 0]));
+	const m = db.prepare("SELECT summary FROM daily_checkins WHERE kind = 'morning' AND day = ? AND saved_at IS NOT NULL ORDER BY id DESC LIMIT 1").get(day);
+	question = String(JSON.parse(m?.summary ?? '{}')?.question ?? '').trim().slice(0, 300);
 } catch {
 	/* таблицы ещё нет: приложение не открывало базу после обновления */
 }
@@ -127,7 +130,7 @@ for (const r of rules) {
 
 if (due.length) {
 	const kind = (a) => (a === 'review' ? (stage >= 11 ? 'weekly' : 'interim') : a);
-	const text = due.map(({ r }) => reminderText(kind(r.activity), origin, { triggersToday: today.trigger ?? 0 })).join('\n\n');
+	const text = due.map(({ r }) => reminderText(kind(r.activity), origin, { triggersToday: today.trigger ?? 0, question })).join('\n\n');
 	const link = due.length === 1 ? text.split('\n').at(-1) : '';
 	const buttons = [
 		...(link.startsWith('https://') ? [{ text: 'Открыть', url: link }] : []),

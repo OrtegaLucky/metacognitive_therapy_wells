@@ -43,7 +43,9 @@
 
 {#if data.plan}
 	<a class="card dayplan" href="/daily?kind=morning">
-		<p class="small muted label">План на сегодня · из утреннего дейли</p>
+		<p class="small muted label">Сегодня · из утреннего дейли</p>
+		{#if data.plan.question}<p class="question"><b>Вопрос дня:</b> {data.plan.question}</p>{/if}
+		{#if data.topicTitle}<p class="small muted">Тема: {data.topicTitle}</p>{/if}
 		{#if data.plan.plan?.length}<ul>{#each data.plan.plan as x}<li>{x}</li>{/each}</ul>{/if}
 		{#if data.plan.anchor}<p class="anchor"><b>Якорь:</b> {data.plan.anchor}</p>{/if}
 	</a>
@@ -121,6 +123,10 @@
 	}
 	.dayplan .anchor {
 		margin: 6px 0 0;
+	}
+	.dayplan .question {
+		margin: 6px 0 2px;
+		font-size: 1.05em;
 	}
 	.welcome h2,
 	.next h2 {

@@ -9,6 +9,7 @@ import { getProfile, stageStartedAt, checkUnlock, daysSince, runStart } from '$l
 import { chatJson, modelLabel } from '$lib/server/llm.js';
 import { BELIEF_LABEL, JOURNAL_KINDS, RATING_CONTEXT, EXERCISES } from '$lib/labels.js';
 import { EXPERIMENT_KINDS } from '$lib/experiments.js';
+import { mechanicTitle } from '$lib/server/topics.js';
 
 export const REVIEW_KINDS = { stage: 'Итог этапа', interim: 'Промежуточный разбор' };
 export const kindOf = (v) => (v === 'interim' ? 'interim' : 'stage');
@@ -138,8 +139,13 @@ export function stageData(stage) {
 						const s = parse(r.summary, {});
 						const d = r.day.slice(8, 10) + '.' + r.day.slice(5, 7);
 						return r.kind === 'morning'
-							? `- утро ${d}: самочувствие — ${cut(s.mood, 100) || '—'}${s.mood_score != null ? ` (${s.mood_score}/10)` : ''}; якорь — ${cut(s.anchor, 150) || '—'}`
-							: `- вечер ${d}: ${cut(s.note, 250) || '—'}; якорь ${s.anchor_worked === true ? 'сработал' : s.anchor_worked === false ? 'не сработал' : '—'}`;
+							? `- утро ${d}: самочувствие — ${cut(s.mood, 100) || '—'}${s.mood_score != null ? ` (${s.mood_score}/10)` : ''}` +
+									(s.topic?.mechanic ? `; тема — «${mechanicTitle(s.topic.mechanic)}»${s.topic.takeaway ? `, вывод: ${cut(s.topic.takeaway, 150)}` : ''}` : '') +
+									(s.question ? `; вопрос дня — ${cut(s.question, 120)}` : '') +
+									(s.anchor ? `; якорь — ${cut(s.anchor, 150)}` : '')
+							: `- вечер ${d}: ${cut(s.note, 250) || '—'}` +
+									(s.question_answer ? `; по вопросу дня — ${cut(s.question_answer, 200)}` : '') +
+									(s.anchor_worked != null ? `; якорь ${s.anchor_worked ? 'сработал' : 'не сработал'}` : '');
 					})
 					.join('\n')
 		);

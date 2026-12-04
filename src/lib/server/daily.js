@@ -1,12 +1,14 @@
-// Утро и вечер с моделью: утреннее дейли (самочувствие, план по этапу, якорь на день)
-// и итог дня (как прошёл день по процессу: окно, триггеры, упражнение, якорь).
+// Утро и вечер с моделью: утреннее дейли (самочувствие, тема дня — одна механика метода с новой стороны,
+// вопрос на день, план) и итог дня (окно, триггеры, упражнение, что заметил по вопросу дня).
+// Тема дня и история обсуждений — src/lib/server/topics.js.
 // О содержании тревог не говорим и не успокаиваем — правила в content/prompts/daily.md.
 // Итог вечера пишется в дневник: вспомненные задним числом триггеры, окно (если не было отмечено), запись «Итог дня».
 import fs from 'node:fs';
 import path from 'node:path';
 import { getDb, now } from '$lib/server/db.js';
 import { getStage } from '$lib/server/content.js';
-import { getProfile, stageStartedAt, daysSince } from '$lib/server/stages.js';
+import { getProfile, stageStartedAt, daysSince, runStart } from '$lib/server/stages.js';
+import { catalog, topicData, mechanicTitle, angleLabel } from '$lib/server/topics.js';
 import { nextStep } from '$lib/server/guide.js';
 import { chatJson, modelLabel } from '$lib/server/llm.js';
 import { entryText } from '$lib/server/review.js';
@@ -20,6 +22,14 @@ const OPENING = {
 	morning: '(Пользователь открыл утреннее дейли. Поздоровайтесь, одной фразой отметьте что-то по данным за вчера, если есть что, и спросите о самочувствии.)',
 	evening: '(Пользователь открыл итог дня. Поздоровайтесь, одной фразой отметьте что-то по данным за сегодня и задайте первый вопрос.)'
 };
+
+/** Тема и вопрос сегодняшнего утра — для главной и экрана: { title, takeaway, question } или null. */
+export function todayTopic() {
+	const s = todayPlan();
+	if (!s) return null;
+	const title = s.topic?.mechanic ? mechanicTitle(s.topic.mechanic) : '';
+	return title || s.question ? { title, angle: s.topic?.angle ? angleLabel(s.topic.angle) : '', takeaway: s.topic?.takeaway ?? '', question: s.question ?? '' } : null;
+}
 export const FINISH_TEXT = 'Давайте подведём итог.';
 
 // Время по Москве (UTC+3 без перехода на летнее)
@@ -60,9 +70,20 @@ export function todayPlan() {
 export function dailyLine(r) {
 	const s = r.summary ?? {};
 	if (r.kind === 'morning')
-		return `утро ${dm(r.day)}: самочувствие — ${cut(s.mood, 120) || '—'}${s.mood_score != null ? ` (${s.mood_score}/10)` : ''}; план — ${(s.plan ?? []).map((x) => cut(x, 120)).join('; ') || '—'}; якорь — ${cut(s.anchor, 200) || '—'}`;
-	const worked = s.anchor_worked === true ? 'да' : s.anchor_worked === false ? 'нет' : '—';
-	return `вечер ${dm(r.day)}: ${cut(s.note, 300) || '—'}; якорь сработал — ${worked}${s.anchor_next ? `; якорь на завтра — ${cut(s.anchor_next, 200)}` : ''}`;
+		return (
+			`утро ${dm(r.day)}: самочувствие — ${cut(s.mood, 120) || '—'}${s.mood_score != null ? ` (${s.mood_score}/10)` : ''}` +
+			(s.topic?.mechanic ? `; тема — «${mechanicTitle(s.topic.mechanic)}»${s.topic.takeaway ? `, вывод: ${cut(s.topic.takeaway, 200)}` : ''}` : '') +
+			(s.question ? `; вопрос на день — ${cut(s.question, 200)}` : '') +
+			`; план — ${(s.plan ?? []).map((x) => cut(x, 120)).join('; ') || '—'}` +
+			(s.anchor ? `; якорь — ${cut(s.anchor, 200)}` : '')
+		);
+	const worked = s.anchor_worked === true ? 'да' : s.anchor_worked === false ? 'нет' : null;
+	return (
+		`вечер ${dm(r.day)}: ${cut(s.note, 300) || '—'}` +
+		(s.question_answer ? `; по вопросу дня заметил — ${cut(s.question_answer, 300)}` : '') +
+		(worked ? `; якорь сработал — ${worked}` : '') +
+		(s.anchor_next ? `; якорь на завтра — ${cut(s.anchor_next, 200)}` : '')
+	);
 }
 
 /** Всё, что модели нужно знать для разговора, — текстом. */
@@ -114,8 +135,11 @@ function dailyData(kind) {
 		.map(rowTo);
 	if (recent.length) out.push('Прошлые утро и вечер:\n' + recent.map((r) => '- ' + dailyLine(r)).join('\n'));
 
-	if (kind === 'morning') out.push(entries(shiftDay(today, -1), 'Вчера в приложении'));
-	else {
+	if (kind === 'morning') {
+		out.push(entries(shiftDay(today, -1), 'Вчера в приложении'));
+		const t = topicData(n, runStart(), today);
+		if (t.text) out.push(t.text);
+	} else {
 		const m = getDaily('morning', today);
 		out.push(m?.saved_at ? 'Сегодня утром: ' + dailyLine(m) : 'Утреннего дейли сегодня не было.');
 		out.push(entries(today, 'Сегодня в приложении'));
@@ -132,9 +156,17 @@ function cleanSummary(kind, s) {
 	if (!s || typeof s !== 'object') return null;
 	if (kind === 'morning') {
 		const score = Number(s.mood_score);
+		// Тема: механика и угол — из каталога; не узнали — та, что подобрана на сегодня
+		const cat = catalog();
+		const pick = topicData(getProfile().current_stage, runStart(), mskDay()).pick;
+		const t = s.topic && typeof s.topic === 'object' ? s.topic : {};
+		const mechanic = cat.mechanics.some((m) => m.id === t.mechanic) ? t.mechanic : pick?.mechanic;
+		const angle = cat.angles.some((a) => a.id === t.angle) ? t.angle : pick?.angle;
 		return {
 			mood: str(s.mood, 200),
 			mood_score: s.mood_score != null && Number.isInteger(score) && score >= 0 && score <= 10 ? score : null,
+			topic: mechanic ? { mechanic, angle: angle ?? '', takeaway: str(t.takeaway, 400) } : null,
+			question: str(s.question, 300),
 			plan: (Array.isArray(s.plan) ? s.plan : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 5),
 			anchor: str(s.anchor, 300)
 		};
@@ -143,6 +175,7 @@ function cleanSummary(kind, s) {
 	const min = Math.round(Number(w?.minutes));
 	return {
 		note: str(s.note, 600),
+		question_answer: str(s.question_answer, 600),
 		anchor_worked: s.anchor_worked === true ? true : s.anchor_worked === false ? false : null,
 		anchor_next: str(s.anchor_next, 300),
 		triggers: (Array.isArray(s.triggers) ? s.triggers : [])
@@ -170,6 +203,7 @@ function recordEvening(db, s, at, stage) {
 	const sentence = (x) => (x ? x.replace(/[.!\s]+$/, '') + '.' : '');
 	const note = [
 		'Итог дня: ' + sentence(s.note || '—'),
+		s.question_answer && sentence(`По вопросу дня: ${s.question_answer}`),
 		/якор/i.test(s.note) ? '' : s.anchor_worked === true ? 'Якорь сработал.' : s.anchor_worked === false ? 'Якорь не сработал.' : '',
 		s.anchor_next && sentence(`Якорь на завтра: ${s.anchor_next}`)
 	]

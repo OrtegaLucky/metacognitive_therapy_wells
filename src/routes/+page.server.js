@@ -7,7 +7,7 @@ import { daysSinceReview } from '$lib/server/review.js';
 import { EXPERIMENT_KINDS } from '$lib/experiments.js';
 import { loadRules, firstTime } from '$lib/server/reminders.js';
 import { nextStep } from '$lib/server/guide.js';
-import { getDaily } from '$lib/server/daily.js';
+import { getDaily, todayTopic } from '$lib/server/daily.js';
 
 export function load({ url }) {
 	const db = getDb();
@@ -43,7 +43,7 @@ export function load({ url }) {
 	// Утро и вечер с моделью: утро — первым, итог дня — последним
 	const morning = getDaily('morning');
 	const evening = getDaily('evening');
-	todo.unshift({ label: 'Утреннее дейли', sub: morning?.saved_at ? 'сделано' : '3–5 минут: самочувствие, план, якорь', href: '/daily?kind=morning', done: !!morning?.saved_at });
+	todo.unshift({ label: 'Утреннее дейли', sub: morning?.saved_at ? 'сделано' : '5–10 минут: тема дня и вопрос на день', href: '/daily?kind=morning', done: !!morning?.saved_at });
 	todo.push({ label: 'Итог дня', sub: evening?.saved_at ? 'сделано' : '2–3 минуты, после вечернего окна', href: '/daily?kind=evening', done: !!evening?.saved_at });
 	todo.sort((a, b) => a.done - b.done);
 
@@ -72,6 +72,7 @@ export function load({ url }) {
 		todo,
 		next: nextStep(n),
 		plan: morning?.saved_at ? morning.summary : null,
+		topicTitle: morning?.saved_at ? (todayTopic()?.title ?? '') : '',
 		logged: url.searchParams.has('logged'),
 		restarted: url.searchParams.has('restarted'),
 		today,

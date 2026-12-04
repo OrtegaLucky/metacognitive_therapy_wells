@@ -2,7 +2,7 @@
 // ?kind=morning | evening; без него — по времени суток.
 import { fail } from '@sveltejs/kit';
 import { LlmError, DEFAULT_MODEL, modelList } from '$lib/server/llm.js';
-import { getDaily, dailyStep, restartDaily, kindOf, DAILY_KINDS, FINISH_TEXT } from '$lib/server/daily.js';
+import { getDaily, dailyStep, restartDaily, kindOf, todayTopic, DAILY_KINDS, FINISH_TEXT } from '$lib/server/daily.js';
 import { hasAvatar3d } from '$lib/server/avatar.js';
 
 export function load({ url }) {
@@ -12,6 +12,7 @@ export function load({ url }) {
 		kind,
 		kindLabel: DAILY_KINDS[kind],
 		daily: getDaily(kind),
+		topic: kind === 'morning' ? todayTopic() : null,
 		otherDone: !!other?.saved_at,
 		avatar3d: hasAvatar3d(),
 		models: modelList(),

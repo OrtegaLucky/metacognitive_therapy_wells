@@ -40,10 +40,15 @@ export const editText = (token, chatId, messageId, text) =>
 
 /** Тексты напоминаний. Ссылка ведёт сразу на нужный экран. ctx: { triggersToday }. */
 export function reminderText(kind, origin, ctx = {}) {
-	if (kind === 'morning') return `Доброе утро! Утреннее дейли — 3–5 минут: самочувствие, план на день и якорь.\n${origin}/daily?kind=morning`;
-	if (kind === 'evening') return `Итог дня — 2–3 минуты: как прошёл день, окно, триггеры и сработал ли якорь.\n${origin}/daily?kind=evening`;
+	if (kind === 'morning') return `Доброе утро! Утреннее дейли — 5–10 минут: самочувствие, тема дня по методу и вопрос на день.\n${origin}/daily?kind=morning`;
+	if (kind === 'evening') return `Итог дня — 3–5 минут: окно, триггеры и что вы заметили по вопросу дня.\n${origin}/daily?kind=evening`;
 	if (kind === 'trigger')
-		return `Был триггер? Скажите себе «подумаю об этом вечером» и отметьте.${ctx.triggersToday ? `\nСегодня отмечено: ${ctx.triggersToday}.` : ''}\n${origin}/`;
+		return (
+			`Был триггер? Скажите себе «подумаю об этом вечером» и отметьте.` +
+			(ctx.question ? `\nВопрос дня: ${ctx.question}` : '') +
+			(ctx.triggersToday ? `\nСегодня отмечено: ${ctx.triggersToday}.` : '') +
+			`\n${origin}/`
+		);
 	if (kind === 'worry_window') return `Время вечернего окна. Хочется ли ещё беспокоиться о том, что вы отложили днём?\n${origin}/window`;
 	if (kind === 'att') return `Пара минут на упражнение: понаблюдать за мыслями со стороны.\n${origin}/exercises`;
 	if (kind === 'experiment') return `Эксперимент: отметьте, как прошёл день.\n${origin}/experiments`;

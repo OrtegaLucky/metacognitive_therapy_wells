@@ -3,7 +3,8 @@
 export PATH=/home/ortega/.local/node/bin:$PATH
 cd /home/ortega/projects_claude/metacognitive_therapy_wells
 T=/tmp/mct-test; rm -rf $T; mkdir -p $T
-PW=$(node -e "console.log(require('crypto').randomBytes(12).toString('base64url'))")
+# Пароль — только hex: base64url мог начаться с «-», и node принимал его за свой параметр
+PW=$(node -e "console.log(require('crypto').randomBytes(12).toString('hex'))")
 export DB_KEY=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
 export PASSWORD_HASH=$(node --input-type=module -e "import {hashPassword} from './src/lib/server/password.js'; console.log(hashPassword(process.argv[1]))" "$PW")
 export DB_PATH=$T/app.db
@@ -12,16 +13,25 @@ B=$ORIGIN
 J=$T/jar
 # Рабочая сборка (как на сервере). Cookie с флагом Secure curl по http не шлёт,
 # поэтому храним её сами и передаём заголовком.
-start() { (node build > $T/server.log 2>&1 &) ; for i in $(seq 1 40); do curl -s -o /dev/null $B/login && return; sleep 0.5; done; echo "СЕРВЕР НЕ ПОДНЯЛСЯ"; cat $T/server.log; exit 1; }
-stop() { pkill -f 'node build' ; sleep 1; }
+# Сервер поднят именно наш: порт до запуска свободен, наш процесс жив (иначе проверки шли бы не туда)
+start() {
+	if curl -s -o /dev/null $B/login; then echo "ПОРТ 3999 ЗАНЯТ другим сервером — остановите его и повторите"; exit 1; fi
+	node build > $T/server.log 2>&1 &
+	SRV=$!
+	for i in $(seq 1 40); do curl -s -o /dev/null $B/login && break; sleep 0.5; done
+	if ! kill -0 $SRV 2>/dev/null; then echo "СЕРВЕР НЕ ПОДНЯЛСЯ"; cat $T/server.log; exit 1; fi
+}
+# Останавливаем наш сервер и ждём, пока он действительно завершится (не больше 10 с)
+stop() { kill $SRV 2>/dev/null; for i in $(seq 1 40); do kill -0 $SRV 2>/dev/null || break; sleep 0.25; done; }
 c() {
 	local sid=$(cat $J 2>/dev/null)
+	rm -f $T/out.html $T/hdr; touch $T/out.html $T/hdr
 	curl -s -o $T/out.html -D $T/hdr -w '%{http_code} %{redirect_url}\n' ${sid:+-H "Cookie: sid=$sid"} -H "Origin: $B" -H 'Accept: text/html' "$@"
 	local n=$(grep -i '^set-cookie: sid=' $T/hdr | sed -E 's/^[^=]*=([^;]*).*/\1/' | tr -d '\r')
 	if grep -qi '^set-cookie: sid=;' $T/hdr || grep -qi '^set-cookie: sid=.*Max-Age=0' $T/hdr; then rm -f $J; elif [ -n "$n" ]; then echo "$n" > $J; fi
 }
 ok() { if [ "$1" = "$2" ]; then echo "  ✓ $3"; else echo "  ✗ $3 (ожидали $2, получили $1)"; FAIL=1; fi; }
-has() { if grep -q "$1" $T/out.html; then echo "  ✓ на странице: $1"; else echo "  ✗ нет на странице: $1"; FAIL=1; fi; }
+has() { if grep -q "$1" $T/out.html; then echo "  ✓ на странице: $1"; else echo "  ✗ нет на странице: $1 (ответ: $(head -1 $T/hdr | tr -d '\r')$(grep -i '^location:' $T/hdr | tr -d '\r' | sed 's/^/, /'))"; FAIL=1; fi; }
 FAIL=0
 start
 echo "1. Без входа"
@@ -138,3 +148,4 @@ r=$(TELEGRAM_BOT_TOKEN= node scripts/remind.js --dry-run 2>&1; echo "код $?")
 echo "--- ошибки сервера:"; grep -iE 'error|warn' $T/server.log | head -10
 echo "ИТОГ: $([ $FAIL = 0 ] && echo 'всё прошло' || echo 'ЕСТЬ ОШИБКИ')"
 rm -rf $T
+exit $FAIL

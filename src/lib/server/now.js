@@ -43,13 +43,21 @@ export function dayItems(n = getProfile().current_stage) {
 	return items;
 }
 
+/**
+ * Практика этапа выполнена — отмечаем, с какого момента можно подводить итог (scenario_state finish:<n>.ready_at).
+ * По этой отметке scripts/remind.js шлёт приглашение в Telegram. Для любого этапа; вызывают «Сейчас» и таймер в hooks.server.js.
+ */
+export function markFinishReady(n = getProfile().current_stage, tasks = stageTasks(n)) {
+	const fin = getScenario(`finish:${n}`);
+	if (tasks.hasRule && tasks.practiceOk && !tasks.ok && !fin?.ready_at) setScenario(`finish:${n}`, { step: 0, ...fin, ready_at: nowIso() });
+}
+
 /** Главное дело на экране «Сейчас». */
 export function mainCard(n = getProfile().current_stage, items = dayItems(n)) {
 	const now = mskMinutes();
 	const tasks = stageTasks(n);
+	markFinishReady(n, tasks);
 	const fin = getScenario(`finish:${n}`);
-	// Практика этапа выполнена — отмечаем, с какого момента можно подводить итог (по отметке remind.js шлёт приглашение в Telegram)
-	if (tasks.hasRule && tasks.practiceOk && !tasks.ok && !fin?.ready_at) setScenario(`finish:${n}`, { step: 0, ...fin, ready_at: nowIso() });
 
 	// 1. Начатый итог этапа
 	if (tasks.hasRule && tasks.practiceOk && fin?.step > 0 && !tasks.ok)

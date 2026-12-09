@@ -1,6 +1,22 @@
 // Проверка входа и заголовки безопасности для каждого запроса (SPEC 13.1)
 import { hasSession } from '$lib/server/auth.js';
 import { getProfile } from '$lib/server/stages.js';
+import { markFinishReady } from '$lib/server/now.js';
+import { building } from '$app/environment';
+
+// Готовность этапа к итогу — и без открытия приложения: срок этапа истекает сам (в полночь по Москве),
+// а приглашение в Telegram (scripts/remind.js) ждёт отметку ready_at. Раз в 10 минут, для любого этапа.
+function finishTick() {
+	try {
+		markFinishReady();
+	} catch (e) {
+		console.error('[finish] отметка готовности:', e?.message);
+	}
+}
+if (!building) {
+	finishTick();
+	setInterval(finishTick, 10 * 60_000).unref();
+}
 
 const THEMES = ['graphite', 'lime', 'sky'];
 function theme() {

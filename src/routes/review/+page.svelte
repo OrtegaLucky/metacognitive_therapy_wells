@@ -12,6 +12,10 @@
 	let pending = $state(null); // текст, который сейчас отправляется
 	let busy = $state(false);
 	let newOne = $state(false); // начать новый разбор, хотя прошлый уже сохранён
+	let sayForm = $state(); // форма ответа — голос отправляется сам
+	// Ползунки оценок убеждений: значение и «тронут ли» (нетронутые не отправляются)
+	let vals = $state({});
+	let touched = $state({});
 
 	// Озвучка ответов модели (тот же выбор, что в «Разговоре»)
 	let voiceName = $state('xenia'); // выбранный голос: модель говорит о себе в его роде
@@ -83,7 +87,12 @@
 		try {
 			const said = await transcribe(await rec.stop());
 			if (!said) micError = 'Не расслышал — попробуйте ещё раз.';
-			else text = text.trim() ? text.replace(/\s*$/, ' ') + said : said;
+			else {
+				// как в «Дейли»: распознали — сразу отправляем модели (если что-то уже напечатано — вместе с ним)
+				text = text.trim() ? text.replace(/\s*$/, ' ') + said : said;
+				await tick();
+				sayForm?.requestSubmit();
+			}
 		} catch (e) {
 			micError = 'Не получилось распознать: ' + e.message;
 		} finally {
@@ -97,6 +106,10 @@
 	const summary = $derived(data.review?.model_summary ?? null);
 	const isStage = $derived(data.kind === 'stage');
 	const rated = $derived(messages.flatMap((m) => m.ratings ?? []).length);
+	// Модель попросила оценить убеждения — показываем ползунки
+	const lastForm = $derived(messages.at(-1)?.role === 'assistant' && messages.at(-1).form?.type === 'ratings' ? messages.at(-1).form : null);
+	const valOf = (b) => vals[b.id] ?? b.last ?? 50;
+	const anyTouched = $derived(!!lastForm?.beliefs.some((b) => touched[b.id]));
 
 	onMount(() => {
 		voiceName = readSpeaker();
@@ -121,7 +134,11 @@
 
 	const sending = ({ formData }) => {
 		busy = true;
-		pending = formData.get('finish') ? data.finishText : String(formData.get('text') ?? '') || null;
+		pending = formData.get('finish')
+			? data.finishText
+			: formData.get('form')
+				? 'Оценки сейчас: ' + (lastForm?.beliefs ?? []).filter((b) => touched[b.id]).map((b) => `${valOf(b)}%`).join(', ')
+				: String(formData.get('text') ?? '') || null;
 		text = '';
 		stopVoice();
 		if (voiceOn) voice.unlock(); // прямо в нажатии — иначе iPhone не даст звук
@@ -130,6 +147,10 @@
 			await update({ reset: false });
 			busy = false;
 			pending = null;
+			if (result.type === 'success') {
+				vals = {};
+				touched = {};
+			}
 			scrollDown();
 			const last = data.review?.messages?.at(-1);
 			if (voiceOn && result.type === 'success' && last?.role === 'assistant') speak(last.content);
@@ -240,15 +261,54 @@
 		<p><button type="submit" class="big">Сохранить итог</button></p>
 	</form>
 {:else}
-	<form method="POST" action="?/say" use:enhance={sending} class="card">
+	{#if lastForm && !busy}
+		<form method="POST" action="?/say" use:enhance={sending} class="card sliders">
+			<input type="hidden" name="model" value={model} />
+			<input type="hidden" name="kind" value={data.kind} />
+			<input type="hidden" name="speaker" value={voiceName} />
+			<input type="hidden" name="form" value="1" />
+			<p class="small muted" style="margin-top: 0">Насколько вы верите в это сейчас? Подвиньте ползунок — оценка запишется. Можно и ответить словами ниже.</p>
+			{#each lastForm.beliefs as b (b.id)}
+				<div class="slider" class:off={!touched[b.id]}>
+					<div class="stext">«{b.text}»</div>
+					<div class="srow">
+						<input
+							type="range"
+							min="0"
+							max="100"
+							step="5"
+							name={touched[b.id] ? `r${b.id}` : undefined}
+							value={valOf(b)}
+							aria-label={`Вера в «${b.text}», %`}
+							oninput={(e) => {
+								vals[b.id] = +e.currentTarget.value;
+								touched[b.id] = true;
+							}}
+						/>
+						<b class="sval">{touched[b.id] ? `${valOf(b)}%` : '—'}</b>
+					</div>
+					<div class="small muted">
+						{#if b.last !== null}было {b.last}% ·{/if}
+						{#if !touched[b.id]}
+							<button type="button" class="link small" onclick={() => (touched[b.id] = true)}>{b.last !== null ? `оставить ${b.last}%` : 'оценить 50%'}</button>
+						{:else}
+							<button type="button" class="link small" onclick={() => { touched[b.id] = false; delete vals[b.id]; }}>не оценивать</button>
+						{/if}
+					</div>
+				</div>
+			{/each}
+			<button type="submit" class="big" disabled={!anyTouched}>Ответить оценками</button>
+		</form>
+	{/if}
+	<form method="POST" action="?/say" use:enhance={sending} bind:this={sayForm} class="card">
 		<input type="hidden" name="model" value={model} />
 		<input type="hidden" name="kind" value={data.kind} />
 		<input type="hidden" name="speaker" value={voiceName} />
 		<button type="button" class="big mic" class:on={micMode === 'rec'} onclick={toggleMic} disabled={busy || micMode === 'starting' || micMode === 'busy'}>
-			{micMode === 'rec' ? `■ Готово (${micSec} с)` : micMode === 'starting' ? 'Включаю микрофон…' : micMode === 'busy' ? 'Распознаю…' : '🎤 Сказать голосом'}
+			{micMode === 'rec' ? `■ Готово (${micSec} с)` : micMode === 'starting' ? 'Включаю микрофон…' : micMode === 'busy' ? 'Распознаю и отправляю…' : '🎤 Сказать голосом'}
 		</button>
 		{#if micError}<p class="error small">{micError}</p>{/if}
-		<textarea name="text" data-novoice="1" bind:value={text} placeholder="Ваш ответ — голосом (кнопка выше) или текстом. Перед отправкой можно поправить." disabled={busy}></textarea>
+		<textarea name="text" data-novoice="1" bind:value={text} placeholder="Или напишите ответ текстом. Голос (кнопка выше) отправляется сам." disabled={busy}></textarea>
 		<div class="row" style="margin-top: 8px">
 			<button type="submit" disabled={busy || !text.trim()}>Ответить</button>
 			{#if userTurns >= (isStage ? 3 : 2)}
@@ -296,6 +356,35 @@
 {/if}
 
 <style>
+	.sliders .slider {
+		padding: 10px 0;
+		border-bottom: 1px solid var(--line);
+	}
+	.sliders .slider.off .srow input {
+		opacity: 0.45;
+	}
+	.sliders .srow {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		margin: 6px 0 2px;
+	}
+	.sliders .srow input {
+		flex: 1;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		accent-color: var(--accent, currentColor);
+		min-height: 32px;
+	}
+	.sliders .sval {
+		min-width: 3.2em;
+		text-align: right;
+	}
+	.sliders .big {
+		margin-top: 12px;
+	}
 	.tabs {
 		display: flex;
 		gap: 8px;

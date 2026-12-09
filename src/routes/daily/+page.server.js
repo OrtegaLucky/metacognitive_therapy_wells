@@ -52,7 +52,7 @@ export const actions = {
 		const model = txt(fd, 'model', 64);
 		if (!modelList().some((m) => m.id === model && m.available)) return fail(400, { error: 'Эта модель недоступна.' });
 		try {
-			await dailyStep(fd.get('finish') ? FINISH_TEXT : txt(fd, 'text'), model, kindFrom(fd), txt(fd, 'speaker', 20));
+			await dailyStep(fd.get('finish') ? FINISH_TEXT : txt(fd, 'text'), model, kindFrom(fd), txt(fd, 'speaker', 20), fd.get('form') ? fd : null);
 		} catch (e) {
 			return fail(e instanceof LlmError ? 502 : 400, { error: e.message });
 		}

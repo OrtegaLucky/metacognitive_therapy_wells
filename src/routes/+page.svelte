@@ -17,6 +17,9 @@
 		prev = v;
 	});
 	const c = $derived(data.card);
+	// Итог этапа и переход: на экране только этот шаг — без «Отложить», вопроса дня и списка дел
+	const focus = $derived(c.key === 'finish' || c.key === 'advance');
+	let showRest = $state(false); // всё-таки нужно «Отложить» или дела дня
 </script>
 
 {#if data.restarted}<p class="done small">Практика начата заново — это этап 1. Прошлая сохранена в «Мой путь → Маршрут».</p>{/if}
@@ -38,7 +41,10 @@
 		{#if c.alt}<p class="small alt"><a href={c.alt.href}>{c.alt.label}</a></p>{/if}
 	</div>
 
-	{#if data.finishReady && c.key !== 'finish' && c.key !== 'advance'}
+	{#if focus && !showRest}
+		<p class="small focus-note"><button type="button" class="link small" onclick={() => (showRest = true)}>Показать остальное на сегодня</button></p>
+	{:else}
+	{#if data.finishReady && !focus}
 		<a class="card finish-strip" href="/finish"><Icon name="list-check" size={22} style="color: var(--accent)" /><span class="grow"><b>Этап {data.n} готов к итогу</b><br /><span class="muted small">4 шага по 3–7 минут, потом — переход на этап {data.n + 1}</span></span><Icon name="chevron-right" size={20} style="color: var(--icon)" /></a>
 	{/if}
 
@@ -105,9 +111,14 @@
 			</div>
 		</div>
 	</div>
+	{/if}
 </div>
 
 <style>
+	.focus-note {
+		text-align: center;
+		margin-top: 4px;
+	}
 	.finish-strip {
 		display: flex;
 		align-items: center;

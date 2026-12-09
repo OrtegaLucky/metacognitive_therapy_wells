@@ -10,6 +10,7 @@ import { chatJson, speechRules, modelLabel } from '$lib/server/llm.js';
 import { BELIEF_LABEL, JOURNAL_KINDS, RATING_CONTEXT, EXERCISES } from '$lib/labels.js';
 import { EXPERIMENT_KINDS } from '$lib/experiments.js';
 import { mechanicTitle } from '$lib/server/topics.js';
+import { cleanForm, formAnswer } from '$lib/server/forms.js';
 
 export const REVIEW_KINDS = { stage: 'Итог этапа', interim: 'Промежуточный разбор' };
 export const kindOf = (v) => (v === 'interim' ? 'interim' : 'stage');
@@ -209,12 +210,20 @@ function cleanRatings(list) {
 	return out;
 }
 
-/** Один ход разбора. Пустой текст — начать. Пишем в базу только после удачного ответа. */
-export async function reviewStep(text, modelId, kind = 'stage', speaker = '') {
+/** Один ход разбора. Пустой текст — начать. Пишем в базу только после удачного ответа.
+ *  formFd — ответ ползунками на форму из последней реплики модели (оценки пишутся сразу, без модели). */
+export async function reviewStep(text, modelId, kind = 'stage', speaker = '', formFd = null) {
 	const db = getDb();
 	const stage = getProfile().current_stage;
 	const rev = openReview(stage, kind);
 	const history = rev?.messages ?? [];
+	let direct = [];
+	if (formFd) {
+		const a = formAnswer(history.at(-1)?.form, formFd);
+		if (!a) throw new Error('Не вижу оценок — подвиньте ползунки или ответьте словами.');
+		text = a.text;
+		direct = a.ratings;
+	}
 	if (!text && history.length) throw new Error('Пустое сообщение');
 
 	const msgs = [{ role: 'user', content: OPENING[kind] }];
@@ -223,7 +232,9 @@ export async function reviewStep(text, modelId, kind = 'stage', speaker = '') {
 
 	const { data, ms } = await chatJson(modelId, prompt(stage, kind) + speechRules(speaker), msgs);
 	const reply = str(data?.reply, 4000) || '…';
-	const ratings = text ? cleanRatings(data?.ratings) : []; // в первом ходе человек ещё ничего не называл
+	// в первом ходе человек ещё ничего не называл; оценки ползунками уже записаны — модель их не повторяет
+	const ratings = text ? cleanRatings(data?.ratings).filter((r) => !direct.some((d) => d.id === r.id)) : [];
+	const form = cleanForm(data?.form, ['ratings']);
 	const s = data?.done ? data.summary : null;
 	const summary = s
 		? {
@@ -235,13 +246,13 @@ export async function reviewStep(text, modelId, kind = 'stage', speaker = '') {
 		: null;
 
 	const next = [...history];
-	if (text) next.push({ role: 'user', content: text });
-	next.push({ role: 'assistant', content: reply, model: modelId, modelLabel: modelLabel(modelId), ms, ...(ratings.length && { ratings }) });
+	if (text) next.push({ role: 'user', content: text, ...(direct.length && { ratings: direct }) });
+	next.push({ role: 'assistant', content: reply, model: modelId, modelLabel: modelLabel(modelId), ms, ...(ratings.length && { ratings }), ...(form && { form }) });
 
 	db.transaction(() => {
 		const at = now();
 		const ins = db.prepare("INSERT INTO belief_ratings (belief_id, rated_at, percent, context) VALUES (?, ?, ?, 'weekly')");
-		for (const r of ratings) ins.run(r.id, at, r.percent);
+		for (const r of [...direct, ...ratings]) ins.run(r.id, at, r.percent);
 		if (rev) {
 			db.prepare('UPDATE stage_reviews SET messages = ?, model_summary = COALESCE(?, model_summary) WHERE id = ?').run(
 				JSON.stringify(next),

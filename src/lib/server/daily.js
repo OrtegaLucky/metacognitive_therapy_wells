@@ -12,6 +12,7 @@ import { catalog, topicData, mechanicTitle, angleLabel } from '$lib/server/topic
 import { nextStep, transition } from '$lib/server/guide.js';
 import { chatJson, speechRules, modelLabel } from '$lib/server/llm.js';
 import { entryText } from '$lib/server/review.js';
+import { cleanForm, formAnswer } from '$lib/server/forms.js';
 import { loadRules, firstTime } from '$lib/server/reminders.js';
 import { JOURNAL_KINDS } from '$lib/labels.js';
 import { EXPERIMENT_KINDS } from '$lib/experiments.js';
@@ -241,12 +242,18 @@ function recordEvening(db, s, at, stage) {
 }
 
 /** Один ход разговора. Пустой текст — начать. Пишем в базу только после удачного ответа модели. */
-export async function dailyStep(text, modelId, kind, speaker = '') {
+export async function dailyStep(text, modelId, kind, speaker = '', formFd = null) {
 	const db = getDb();
 	const day = mskDay();
 	const row = getDaily(kind, day);
 	if (row?.saved_at) throw new Error('Этот разговор уже завершён — его можно начать заново.');
 	const history = row?.messages ?? [];
+	if (formFd) {
+		// ответ кнопкой шкалы на форму из последней реплики модели
+		const a = formAnswer(history.findLast((m) => m.role === 'assistant')?.form, formFd);
+		if (!a) throw new Error('Не вижу ответа — выберите число или скажите словами.');
+		text = a.text;
+	}
 	if (!text && history.length) throw new Error('Пустое сообщение');
 
 	const msgs = [{ role: 'user', content: OPENING[kind] }];
@@ -259,7 +266,8 @@ export async function dailyStep(text, modelId, kind, speaker = '') {
 
 	const next = [...history];
 	if (text) next.push({ role: 'user', content: text });
-	const msg = { role: 'assistant', content: reply, model: modelId, modelLabel: modelLabel(modelId), ms };
+	const form = summary ? null : cleanForm(data?.form, ['scale']);
+	const msg = { role: 'assistant', content: reply, model: modelId, modelLabel: modelLabel(modelId), ms, ...(form && { form }) };
 	next.push(msg);
 
 	db.transaction(() => {

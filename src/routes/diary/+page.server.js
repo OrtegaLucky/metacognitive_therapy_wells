@@ -62,12 +62,27 @@ export const actions = {
 
 		if (kind === 'free' && !payload.note) return fail(400, { error: 'Запись пустая.' });
 
-		getDb()
+		const info = getDb()
 			.prepare('INSERT INTO journal_entries (created_at, stage, kind, payload) VALUES (?, ?, ?, ?)')
 			.run(now(), getProfile().current_stage, kind, JSON.stringify(payload));
 
 		const back = safeBack(fd.get('back'));
-		redirect(303, back === '/diary' ? '/diary?added=1' : back);
+		// С «Сейчас» — номер записи: под ней спросим вопрос дня
+		redirect(303, back === '/diary' ? '/diary?added=1' : back === '/?logged=1' ? `/?logged=${info.lastInsertRowid}` : back);
+	},
+	/** Ответ на вопрос дня сразу после отметки триггера (экран «Сейчас»): yes / no / unsure — в запись триггера. */
+	qcheck: async ({ request }) => {
+		const fd = await request.formData();
+		const id = parseInt(String(fd.get('id')), 10);
+		const a = String(fd.get('a'));
+		if (!id || !['yes', 'no', 'unsure'].includes(a)) return fail(400, { error: 'Неверный ответ.' });
+		const db = getDb();
+		const row = db.prepare("SELECT payload FROM journal_entries WHERE id = ? AND kind = 'trigger'").get(id);
+		if (!row) return fail(404, { error: 'Запись не найдена.' });
+		const p = JSON.parse(row.payload || '{}');
+		p.qcheck = { q: text(fd, 'q').slice(0, 300), a };
+		db.prepare('UPDATE journal_entries SET payload = ? WHERE id = ?').run(JSON.stringify(p), id);
+		redirect(303, '/?checked=1');
 	},
 	delete: async ({ request }) => {
 		const id = parseInt(String((await request.formData()).get('id')), 10);

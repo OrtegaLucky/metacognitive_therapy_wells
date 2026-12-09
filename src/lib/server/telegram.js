@@ -25,9 +25,10 @@ async function call(token, method, body) {
 }
 
 /** Сообщение; buttons — [{ text, data } | { text, url }] — кнопки под сообщением, каждая в своей строке. */
-export async function sendTelegram(token, chatId, text, buttons = []) {
+export async function sendTelegram(token, chatId, text, buttons = [], { html = false } = {}) {
 	if (!chatId) throw new Error('не указан Telegram chat id в настройках');
 	const body = { chat_id: chatId, text, disable_web_page_preview: true };
+	if (html) body.parse_mode = 'HTML'; // тексты reminderText — с <b>, вставки экранированы
 	if (buttons.length) body.reply_markup = { inline_keyboard: buttons.map((b) => [b.url ? { text: b.text, url: b.url } : { text: b.text, callback_data: b.data }]) };
 	return call(token, 'sendMessage', body);
 }
@@ -38,15 +39,17 @@ export const answerCallback = (token, id, text) => call(token, 'answerCallbackQu
 export const editText = (token, chatId, messageId, text) =>
 	call(token, 'editMessageText', { chat_id: chatId, message_id: messageId, text, disable_web_page_preview: true });
 
-/** Тексты напоминаний. Ссылка ведёт сразу на нужный экран. ctx: { triggersToday }. */
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** Тексты напоминаний (HTML для Telegram). Ссылка — последней строкой, ведёт сразу на нужный экран. ctx: { triggersToday, question }. */
 export function reminderText(kind, origin, ctx = {}) {
 	if (kind === 'morning') return `Доброе утро! Утреннее дейли — 5–10 минут: самочувствие, тема дня по методу и вопрос на день.\n${origin}/daily?kind=morning`;
 	if (kind === 'evening') return `Итог дня — 3–5 минут: время для беспокойства, триггеры и что вы заметили по вопросу дня.\n${origin}/daily?kind=evening`;
 	if (kind === 'trigger')
 		return (
 			`Был триггер? Скажите себе «подумаю об этом вечером» и отметьте.` +
-			(ctx.question ? `\nВопрос дня: ${ctx.question}` : '') +
 			(ctx.triggersToday ? `\nСегодня отмечено: ${ctx.triggersToday}.` : '') +
+			(ctx.question ? `\n\n🔥 <b>Вопрос дня:</b> ${esc(ctx.question)}\n` : '') +
 			`\n${origin}/`
 		);
 	if (kind === 'worry_window') return `Время для беспокойства. Хочется ли ещё беспокоиться о том, что вы отложили днём?\n${origin}/window`;

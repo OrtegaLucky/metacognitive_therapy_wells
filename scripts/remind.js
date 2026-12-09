@@ -152,7 +152,7 @@ if (due.length) {
 	if (DRY) console.log(`[remind] (пробно) отправил бы: ${names}`);
 	else {
 		try {
-			await sendTelegram(token, chat, text, buttons);
+			await sendTelegram(token, chat, text, buttons, { html: true });
 			for (const { r, slot } of due) state.sent[`r${r.id}@${slot}`] = true;
 			save();
 			console.log(`[remind] отправлено: ${names}`);

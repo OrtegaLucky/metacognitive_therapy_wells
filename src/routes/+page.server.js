@@ -38,9 +38,13 @@ export function load({ url }) {
 		worryTime: items.find((i) => i.key === 'worry')?.time ?? '',
 		postponed: s.postponed,
 		question: morning?.saved_at ? String(morning.summary?.question ?? '') : '',
+		// Вопрос дня в форме «да/нет» — под только что отмеченным триггером (в старых итогах его нет — берём сам вопрос)
+		check: morning?.saved_at ? String(morning.summary?.check || morning.summary?.question || '') : '',
 		practice: { done: stats.done, total: stats.total },
 		extra,
 		logged: url.searchParams.has('logged'),
+		loggedId: parseInt(url.searchParams.get('logged') ?? '', 10) || 0,
+		checked: url.searchParams.has('checked'),
 		restarted: url.searchParams.has('restarted')
 	};
 }

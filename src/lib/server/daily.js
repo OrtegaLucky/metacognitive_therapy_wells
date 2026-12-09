@@ -113,10 +113,12 @@ function dailyData(kind) {
 	const exps = db.prepare('SELECT kind, prediction FROM experiments WHERE completed_at IS NULL AND created_at >= ?').all(p.started_at);
 	if (exps.length) out.push('Идут эксперименты:\n' + exps.map((e) => `- ${EXPERIMENT_KINDS[e.kind]?.label ?? e.kind}: прогноз «${cut(e.prediction, 200)}»`).join('\n'));
 
+	const QA = { yes: 'да', no: 'нет', unsure: 'не знаю' };
+	const qcheckText = (p) => (p.qcheck ? ` (сразу после отметки, на вопрос дня: ${QA[p.qcheck.a] ?? '?'})` : '');
 	const entries = (day, title) => {
 		const rows = db.prepare('SELECT created_at, kind, payload FROM journal_entries WHERE created_at >= ? AND created_at < ? ORDER BY created_at').all(dayStart(day), dayStart(shiftDay(day, 1)));
 		if (!rows.length) return `${title}: записей в приложении нет.`;
-		return `${title}:\n` + rows.map((e) => `- ${hm(e.created_at)} ${JOURNAL_KINDS[e.kind] ?? e.kind}: ${entryText(e.kind, parse(e.payload, {}))}`).join('\n');
+		return `${title}:\n` + rows.map((e) => `- ${hm(e.created_at)} ${JOURNAL_KINDS[e.kind] ?? e.kind}: ${entryText(e.kind, parse(e.payload, {}))}${qcheckText(parse(e.payload, {}))}`).join('\n');
 	};
 
 	// Серии за неделю до сегодняшнего дня
@@ -143,6 +145,13 @@ function dailyData(kind) {
 		const m = getDaily('morning', today);
 		out.push(m?.saved_at ? 'Сегодня утром: ' + dailyLine(m) : 'Утреннего дейли сегодня не было.');
 		out.push(entries(today, 'Сегодня в приложении'));
+		// Примеры на случай, если вопрос дня не поймали, а сегодняшних триггеров не хватает
+		const notes = db
+			.prepare("SELECT payload FROM journal_entries WHERE kind = 'trigger' AND created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT 6")
+			.all(dayStart(shiftDay(today, -7)), dayStart(today))
+			.map((e) => parse(e.payload, {}).note)
+			.filter(Boolean);
+		if (notes.length) out.push('Триггеры прошлых дней (для примеров): ' + notes.map((n) => `«${n}»`).join(', ') + '.');
 	}
 	return out.join('\n\n');
 }
@@ -167,6 +176,7 @@ function cleanSummary(kind, s) {
 			mood_score: s.mood_score != null && Number.isInteger(score) && score >= 0 && score <= 10 ? score : null,
 			topic: mechanic ? { mechanic, angle: angle ?? '', takeaway: str(t.takeaway, 400) } : null,
 			question: str(s.question, 300),
+			check: str(s.check, 120),
 			plan: (Array.isArray(s.plan) ? s.plan : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 5),
 			anchor: str(s.anchor, 300)
 		};

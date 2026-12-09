@@ -60,7 +60,22 @@
 		</form>
 	{/if}
 
-	{#if data.question}
+	{#if data.loggedId > 0 && data.check}
+		<form method="POST" action="/diary?/qcheck" class="card qcheck appear-one" use:enhance>
+			<input type="hidden" name="id" value={data.loggedId} />
+			<input type="hidden" name="q" value={data.check} />
+			<p class="qc-q">🔥 <b>Вопрос дня:</b> {data.check}</p>
+			<div class="qc-b">
+				<button type="submit" name="a" value="yes">Да</button>
+				<button type="submit" name="a" value="no">Нет</button>
+				<button type="submit" name="a" value="unsure" class="secondary">Не знаю</button>
+			</div>
+		</form>
+	{:else if data.checked}
+		<p class="logged small appear-one"><Icon name="check" size={18} style="color: var(--accent)" /> Ответ записан — вечером разберём</p>
+	{/if}
+
+	{#if data.question && !(data.loggedId > 0 && data.check)}
 		<p class="question"><Icon name="help-circle" size={20} style="color: var(--icon)" /> <span><span class="muted">Вопрос дня:</span> {data.question}</span></p>
 	{/if}
 
@@ -89,6 +104,18 @@
 </div>
 
 <style>
+	.qc-q {
+		margin: 0;
+		line-height: 1.4;
+	}
+	.qc-b {
+		display: flex;
+		gap: 8px;
+		margin-top: 12px;
+	}
+	.qc-b button {
+		flex: 1;
+	}
 	.head {
 		display: flex;
 		align-items: center;

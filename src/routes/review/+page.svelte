@@ -13,6 +13,7 @@
 	let busy = $state(false);
 
 	// Озвучка ответов модели (тот же выбор, что в «Разговоре»)
+	let voiceName = $state('xenia'); // выбранный голос: модель говорит о себе в его роде
 	const voice = createVoice();
 	let voiceOn = $state(false);
 	let speaking = $state(false);
@@ -100,6 +101,7 @@
 	const rated = $derived(messages.flatMap((m) => m.ratings ?? []).length);
 
 	onMount(() => {
+		voiceName = readSpeaker();
 		try {
 			const m = localStorage.getItem('talk.model');
 			if (m && data.models.some((x) => x.id === m && x.available)) model = m;
@@ -201,12 +203,14 @@
 	<form method="POST" action="?/say" use:enhance={sending} class="card">
 		<input type="hidden" name="model" value={model} />
 		<input type="hidden" name="kind" value={data.kind} />
+		<input type="hidden" name="speaker" value={voiceName} />
 		<input type="hidden" name="text" value="" />
 		<button type="submit" class="big">{isStage ? 'Начать разбор этапа' : 'Начать промежуточный разбор'}</button>
 	</form>
 {:else if summary}
 	<form method="POST" action="?/save" use:enhance class="card">
 		<input type="hidden" name="kind" value={data.kind} />
+		<input type="hidden" name="speaker" value={voiceName} />
 		<h2 style="margin-top: 0">{isStage ? 'Итог этапа' : 'Итог разбора'}</h2>
 		{#if isStage && summary.ready_reason}
 			<div class="verdict" class:ready={summary.ready}>
@@ -232,6 +236,7 @@
 	<form method="POST" action="?/say" use:enhance={sending} class="card">
 		<input type="hidden" name="model" value={model} />
 		<input type="hidden" name="kind" value={data.kind} />
+		<input type="hidden" name="speaker" value={voiceName} />
 		<button type="button" class="big mic" class:on={micMode === 'rec'} onclick={toggleMic} disabled={busy || micMode === 'starting' || micMode === 'busy'}>
 			{micMode === 'rec' ? `■ Готово (${micSec} с)` : micMode === 'starting' ? 'Включаю микрофон…' : micMode === 'busy' ? 'Распознаю…' : '🎤 Сказать голосом'}
 		</button>
@@ -250,6 +255,7 @@
 {#if data.review}
 	<form method="POST" action="?/restart" use:enhance onsubmit={(e) => confirm('Начать разбор заново? Этот разговор удалится (записанные оценки убеждений останутся).') || e.preventDefault()}>
 		<input type="hidden" name="kind" value={data.kind} />
+		<input type="hidden" name="speaker" value={voiceName} />
 		<button type="submit" class="link small">Начать заново</button>
 	</form>
 {/if}

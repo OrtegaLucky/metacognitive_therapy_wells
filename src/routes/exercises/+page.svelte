@@ -48,7 +48,7 @@
 	let usedMin = $state(1);
 	let runId = 0;
 	let timer;
-	const voice = createVoice();
+	const voice = createVoice({ keep: true }); // лицо висит всё упражнение, а не грузится на каждое слово
 
 	const left = $derived(Math.max(0, minutes * 60 - Math.floor((nowMs - startedAt) / 1000)));
 	const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -69,6 +69,7 @@
 			await voice.say(text, readSpeaker());
 		} catch {
 			voiceOn = false; // голос недоступен — продолжаем текстом
+			voice.release();
 		}
 	}
 
@@ -123,6 +124,7 @@
 		finish(true);
 		await voice.chime();
 		await speak(END);
+		voice.release();
 	}
 
 	function finish(full) {

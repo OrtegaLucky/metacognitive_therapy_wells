@@ -10,7 +10,7 @@ import { getStage } from '$lib/server/content.js';
 import { getProfile, stageStartedAt, daysSince, runStart } from '$lib/server/stages.js';
 import { catalog, topicData, mechanicTitle, angleLabel } from '$lib/server/topics.js';
 import { nextStep } from '$lib/server/guide.js';
-import { chatJson, modelLabel } from '$lib/server/llm.js';
+import { chatJson, speechRules, modelLabel } from '$lib/server/llm.js';
 import { entryText } from '$lib/server/review.js';
 import { loadRules, firstTime } from '$lib/server/reminders.js';
 import { JOURNAL_KINDS } from '$lib/labels.js';
@@ -215,7 +215,7 @@ function recordEvening(db, s, at, stage) {
 }
 
 /** Один ход разговора. Пустой текст — начать. Пишем в базу только после удачного ответа модели. */
-export async function dailyStep(text, modelId, kind) {
+export async function dailyStep(text, modelId, kind, speaker = '') {
 	const db = getDb();
 	const day = mskDay();
 	const row = getDaily(kind, day);
@@ -227,7 +227,7 @@ export async function dailyStep(text, modelId, kind) {
 	for (const m of history) msgs.push(m.role === 'assistant' ? { role: 'assistant', content: JSON.stringify({ reply: m.content }) } : { role: 'user', content: m.content });
 	if (text) msgs.push({ role: 'user', content: text });
 
-	const { data, ms } = await chatJson(modelId, prompt(kind), msgs);
+	const { data, ms } = await chatJson(modelId, prompt(kind) + speechRules(speaker), msgs);
 	const reply = str(data?.reply, 3000) || '…';
 	const summary = data?.done && text ? cleanSummary(kind, data.summary) : null; // итог — только после слов человека
 

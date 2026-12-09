@@ -6,7 +6,7 @@ import path from 'node:path';
 import { getDb, now } from '$lib/server/db.js';
 import { getStage } from '$lib/server/content.js';
 import { getProfile, stageStartedAt, checkUnlock, daysSince, runStart } from '$lib/server/stages.js';
-import { chatJson, modelLabel } from '$lib/server/llm.js';
+import { chatJson, speechRules, modelLabel } from '$lib/server/llm.js';
 import { BELIEF_LABEL, JOURNAL_KINDS, RATING_CONTEXT, EXERCISES } from '$lib/labels.js';
 import { EXPERIMENT_KINDS } from '$lib/experiments.js';
 import { mechanicTitle } from '$lib/server/topics.js';
@@ -203,7 +203,7 @@ function cleanRatings(list) {
 }
 
 /** Один ход разбора. Пустой текст — начать. Пишем в базу только после удачного ответа. */
-export async function reviewStep(text, modelId, kind = 'stage') {
+export async function reviewStep(text, modelId, kind = 'stage', speaker = '') {
 	const db = getDb();
 	const stage = getProfile().current_stage;
 	const rev = openReview(stage, kind);
@@ -214,7 +214,7 @@ export async function reviewStep(text, modelId, kind = 'stage') {
 	for (const m of history) msgs.push(m.role === 'assistant' ? { role: 'assistant', content: JSON.stringify({ reply: m.content }) } : { role: 'user', content: m.content });
 	if (text) msgs.push({ role: 'user', content: text });
 
-	const { data, ms } = await chatJson(modelId, prompt(stage, kind), msgs);
+	const { data, ms } = await chatJson(modelId, prompt(stage, kind) + speechRules(speaker), msgs);
 	const reply = str(data?.reply, 4000) || '…';
 	const ratings = text ? cleanRatings(data?.ratings) : []; // в первом ходе человек ещё ничего не называл
 	const s = data?.done ? data.summary : null;

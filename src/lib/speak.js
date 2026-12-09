@@ -9,8 +9,9 @@ import { speech } from '$lib/speech.svelte.js';
  * shapes — формы рта по звуку { aa, ee, ih, oh, ou } (lipsync.js).
  * show — показывать лицо и субтитры поверх экрана (SpeechOverlay); false — экран рисует лицо сам.
  * onStart(text, durationMs) — кусок текста начал звучать (для своих субтитров).
+ * keep — не прятать лицо между фразами (упражнения: слово за словом); убрать — release() или stop().
  */
-export function createVoice({ onLevel: own, show = true, onStart } = {}) {
+export function createVoice({ onLevel: own, show = true, onStart, keep = false } = {}) {
 	let hideTimer = 0;
 	const onLevel = (v, sh) => {
 		own?.(v, sh);
@@ -93,7 +94,7 @@ export function createVoice({ onLevel: own, show = true, onStart } = {}) {
 					cancelAnimationFrame(raf);
 					onLevel(0, null);
 					// Следующий кусок обычно начинается сразу — прячем лицо с задержкой, чтобы не мигало
-					if (show) hideTimer = setTimeout(() => (speech.active = false), 700);
+					if (show && !keep) hideTimer = setTimeout(() => (speech.active = false), 700);
 					resolve();
 				};
 				current.start();
@@ -115,6 +116,13 @@ export function createVoice({ onLevel: own, show = true, onStart } = {}) {
 				osc.start(t);
 				osc.stop(t + 1);
 			});
+		},
+		/** Убрать лицо, не останавливая голос навсегда (для keep — после последней фразы). */
+		release() {
+			if (show) {
+				clearTimeout(hideTimer);
+				speech.active = false;
+			}
 		},
 		stop() {
 			stopped = true;

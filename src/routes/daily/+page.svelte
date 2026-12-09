@@ -41,6 +41,7 @@
 	let chunkDur = 0;
 	let chunkLen = 0;
 	let raf = 0;
+	let voiceName = $state('xenia'); // выбранный голос: модель говорит о себе в его роде
 	const voice = createVoice({
 		show: false,
 		onLevel: (v, sh) => {
@@ -182,6 +183,7 @@
 	];
 
 	onMount(() => {
+		voiceName = readSpeaker();
 		try {
 			const m = localStorage.getItem('talk.model');
 			if (m && data.models.some((x) => x.id === m && x.available)) model = m;
@@ -291,6 +293,7 @@
 			<form method="POST" action="?/say" use:enhance={sending}>
 				<input type="hidden" name="model" value={model} />
 				<input type="hidden" name="kind" value={data.kind} />
+				<input type="hidden" name="speaker" value={voiceName} />
 				<input type="hidden" name="text" value="" />
 				<button type="submit" class="big" style="margin-top: 20px"><Icon name="player-play" size={20} />Начать · 5–10 минут</button>
 			</form>
@@ -319,6 +322,7 @@
 			<form method="POST" action="?/say" use:enhance={sending}>
 				<input type="hidden" name="model" value={model} />
 				<input type="hidden" name="kind" value={data.kind} />
+				<input type="hidden" name="speaker" value={voiceName} />
 				<input type="hidden" name="text" value="" />
 				<button type="submit" class="big"><Icon name="message-circle" size={22} />Поговорить · 3 мин</button>
 			</form>
@@ -362,6 +366,7 @@
 	<form method="POST" action="?/say" use:enhance={sending} bind:this={formEl} class="controls">
 		<input type="hidden" name="model" value={model} />
 		<input type="hidden" name="kind" value={data.kind} />
+		<input type="hidden" name="speaker" value={voiceName} />
 		{#if typing}
 			<textarea name="text" data-novoice="1" bind:value={text} rows="2" placeholder="Ваш ответ" disabled={busy}></textarea>
 			<button type="submit" class="big" disabled={busy || !text.trim()} style="margin-top: 10px">Ответить</button>
@@ -397,6 +402,7 @@
 		onsubmit={(e) => confirm(isMorning ? 'Начать утро заново? Этот разговор удалится.' : 'Начать итог дня заново? Разговор удалится, записи останутся.') || e.preventDefault()}
 	>
 		<input type="hidden" name="kind" value={data.kind} />
+		<input type="hidden" name="speaker" value={voiceName} />
 		<button type="submit" class="link small">начать заново</button>
 	</form>
 {/if}

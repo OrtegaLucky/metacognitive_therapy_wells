@@ -4,6 +4,7 @@ import { json } from '@sveltejs/kit';
 import { ttsBase } from '$lib/server/tts.js';
 import { applyStress } from '$lib/server/stress.js';
 import { numbersToWords } from '$lib/server/numbers.js';
+import { speakable } from '$lib/server/speakable.js';
 
 
 export async function POST({ request }) {
@@ -16,12 +17,15 @@ export async function POST({ request }) {
 	const text = String(body.text ?? '').trim();
 	if (!text || text.length > 1000) return json({ error: 'Текст пустой или длиннее 1000 символов' }, { status: 400 });
 
+	const said = speakable(text);
+	if (!/[а-яёa-z0-9]/i.test(said)) return json({ error: 'Нечего озвучивать' }, { status: 400 });
+
 	let res;
 	try {
 		res = await fetch(ttsBase() + '/tts', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ text: applyStress(numbersToWords(text)), speaker: String(body.speaker ?? 'xenia') }),
+			body: JSON.stringify({ text: applyStress(numbersToWords(said)), speaker: String(body.speaker ?? 'xenia') }),
 			signal: AbortSignal.timeout(60_000)
 		});
 	} catch {

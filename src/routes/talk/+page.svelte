@@ -167,7 +167,7 @@
 			const res = await fetch('/api/talk', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ text: msg, model })
+				body: JSON.stringify({ text: msg, model, speaker: voice })
 			});
 			const out = await res.json().catch(() => ({}));
 			if (!res.ok) {

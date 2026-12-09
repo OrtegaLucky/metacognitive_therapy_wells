@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getDb, now } from '$lib/server/db.js';
-import { chatJson, modelLabel } from '$lib/server/llm.js';
+import { chatJson, speechRules, modelLabel } from '$lib/server/llm.js';
 import { BELIEF_TYPES, COPING } from '$lib/labels.js';
 
 const KIND = 'conceptualization';
@@ -64,7 +64,7 @@ export function cleanDraft(d) {
  * Один ход разговора: текст пользователя (пустой — начать) → ответ модели.
  * Сообщения пишутся в базу только после удачного ответа, чтобы при ошибке можно было просто повторить.
  */
-export async function step(text, modelId) {
+export async function step(text, modelId, speaker = '') {
 	const db = getDb();
 	let conv = openConversation();
 	const history = conv?.messages ?? [];
@@ -77,7 +77,7 @@ export async function step(text, modelId) {
 	}
 	if (text) msgs.push({ role: 'user', content: text });
 
-	const { data, ms } = await chatJson(modelId, systemPrompt(), msgs);
+	const { data, ms } = await chatJson(modelId, systemPrompt() + speechRules(speaker), msgs);
 	const reply = str(data?.reply, 4000) || '…';
 	const draft = data?.done ? cleanDraft(data.draft) : null;
 

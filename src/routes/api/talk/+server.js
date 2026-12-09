@@ -15,7 +15,7 @@ export async function POST({ request }) {
 	if (text.length > 4000) return json({ error: 'Сообщение длиннее 4000 символов' }, { status: 400 });
 	if (!MODELS.some((m) => m.id === model)) return json({ error: 'Неизвестная модель' }, { status: 400 });
 	try {
-		return json(await step(text, model));
+		return json(await step(text, model, String(body.speaker ?? '').slice(0, 20)));
 	} catch (e) {
 		if (e instanceof LlmError) return json({ error: e.message }, { status: 502 });
 		console.error('[talk]', e?.message);

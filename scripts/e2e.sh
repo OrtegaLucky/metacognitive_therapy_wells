@@ -69,7 +69,7 @@ c $B/finish >/dev/null; has "Итог этапа 2 ещё рано"
 for i in $(seq 1 10); do c -d "kind=trigger&postponed=yes&note=мысль $i&back=/" "$B/diary?/add" >/dev/null; done
 c -d "kind=worry_window&wanted_to_worry=no&minutes_used=5&note=" "$B/diary?/add" >/dev/null
 c "$B/diary?kind=trigger" >/dev/null; has "мысль 10"
-c $B/stage >/dev/null; has "10 из 10"; has "Дней на этапе: 0 из 7 (осталось 7)"; has "Откроется, когда все задания этапа"; has "Задания этапа"; has "Послушать"
+c $B/stage >/dev/null; has "10 из 10"; has "Дней на этапе: 0 из 7 (осталось 7, выполнится"; has "Откроется, когда все задания этапа"; has "Задания этапа"; has "Послушать"
 ok "$(c -d "" "$B/stage?/advance" | cut -d' ' -f1)" 400 "переход 2 → 3 без 7 дней запрещён"
 c $B/window >/dev/null; has "Хочется ли сейчас об этом беспокоиться"
 ok "$(c -d "wanted=yes&minutes=7&note=окно тест" $B/window | cut -d' ' -f1)" 200 "время для беспокойства сохранено"
@@ -148,6 +148,7 @@ c $B/practice >/dev/null; has "Практика №1"; has "Решение ил�
 ok "$(c -d "" "$B/settings?/restart" | cut -d' ' -f1)" 400 "перезапуск без галочки — отказ"
 ok "$(c -d "confirm=yes" "$B/settings?/restart" | cut -d' ' -f1)" 303 "практика начата заново"
 c $B/ >/dev/null; has "День 1 · этап 1"
+c $B/path >/dev/null; has "Переход на этап"; has "можно спросить и у модели\|Можно спросить и у модели"
 c $B/practice >/dev/null; has "Практика №2"
 c "$B/practice?run=1" >/dev/null; has "завершена"; has "Решение или беспокойство"
 c $B/beliefs >/dev/null; grep -q "Тест danger" $T/out.html && { echo "  ✗ убеждения прошлой практики не ушли в архив"; FAIL=1; } || echo "  ✓ убеждения прошлой практики ушли в архив"

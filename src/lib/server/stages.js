@@ -19,6 +19,15 @@ export function stageStartedAt(stage) {
 
 export const daysSince = (iso) => Math.floor((Date.now() - Date.parse(iso)) / 86400_000);
 
+const mskDayOf = (ms) => new Date(ms + 3 * 3600_000).toISOString().slice(0, 10);
+const dayDiff = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400_000);
+const addDay = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 86400_000).toISOString().slice(0, 10);
+
+/** Полных календарных дней на этапе (по Москве): в день начала — 0, назавтра — 1. «День N этапа» на экранах = stageDays + 1. */
+export function stageDays(stage) {
+	return dayDiff(mskDayOf(Date.parse(stageStartedAt(stage))), mskDayOf(Date.now()));
+}
+
 /** Средняя последняя оценка активных убеждений типа (или null, если оценок нет). */
 export function avgBelief(type) {
 	const rows = getDb()
@@ -68,12 +77,15 @@ export function checkUnlock(stageNumber) {
 	}
 
 	if (rule.min_days) {
-		const d = daysSince(started);
+		const d = stageDays(stageNumber);
 		const left = rule.min_days - d;
+		const on = addDay(mskDayOf(Date.parse(started)), rule.min_days);
+		const onDm = `${on.slice(8, 10)}.${on.slice(5, 7)}`;
 		items.push({
 			key: 'days',
 			left,
-			label: `Дней на этапе: ${d} из ${rule.min_days}` + (left > 0 ? ` (осталось ${left})` : ''),
+			on,
+			label: `Дней на этапе: ${Math.min(d, rule.min_days)} из ${rule.min_days}` + (left > 0 ? ` (осталось ${left}, выполнится ${onDm})` : ` — выполнено ${onDm}`),
 			done: left <= 0
 		});
 	}

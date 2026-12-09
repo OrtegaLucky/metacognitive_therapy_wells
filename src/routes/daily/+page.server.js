@@ -4,7 +4,7 @@ import { fail } from '@sveltejs/kit';
 import { LlmError, DEFAULT_MODEL, modelList } from '$lib/server/llm.js';
 import { getDaily, dailyStep, restartDaily, kindOf, todayTopic, DAILY_KINDS, FINISH_TEXT } from '$lib/server/daily.js';
 import { hasAvatar3d } from '$lib/server/avatar.js';
-import { getProfile, daysSince, stageStartedAt } from '$lib/server/stages.js';
+import { getProfile, daysSince, stageStartedAt, stageDays } from '$lib/server/stages.js';
 import { dayItems } from '$lib/server/now.js';
 import { daySummary, practiceStats } from '$lib/server/feed.js';
 
@@ -28,7 +28,7 @@ export function load({ url }) {
 		defaultModel: DEFAULT_MODEL,
 		finishText: FINISH_TEXT,
 		n,
-		days: daysSince(stageStartedAt(n)) + 1,
+		days: stageDays(n) + 1,
 		// Сводка дня для итога дня
 		day: {
 			ringDone: items.filter((i) => i.ring && i.key !== 'evening' && i.done).length,

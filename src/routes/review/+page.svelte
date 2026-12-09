@@ -11,6 +11,7 @@
 	let text = $state('');
 	let pending = $state(null); // текст, который сейчас отправляется
 	let busy = $state(false);
+	let newOne = $state(false); // начать новый разбор, хотя прошлый уже сохранён
 
 	// Озвучка ответов модели (тот же выбор, что в «Разговоре»)
 	let voiceName = $state('xenia'); // выбранный голос: модель говорит о себе в его роде
@@ -199,7 +200,16 @@
 {#if form?.saved}<p class="done">Итог сохранён. Его видно ниже{isStage ? ' и на странице «Этап»' : ''}.</p>{/if}
 {#if form?.saved && isStage}<a href="/finish" class="btn big" style="margin-bottom: 16px">Вернуться к итогу этапа</a>{/if}
 
-{#if !data.review && !busy}
+{#if !data.review && !busy && data.last && !newOne && (isStage || data.sinceLast < 7)}
+	<div class="card">
+		<h2 style="margin-top: 0">{isStage ? 'Итог этапа сохранён' : 'Разбор сохранён'} · {fmtDate(data.last.saved_at)}</h2>
+		{#if data.last.user_summary?.learned}<p><b>Что я понял.</b> {data.last.user_summary.learned}</p>{/if}
+		{#if data.last.user_summary?.still_hard}<p><b>Что пока трудно.</b> {data.last.user_summary.still_hard}</p>{/if}
+		{#if data.last.user_summary?.next_focus}<p><b>На чём сосредоточиться.</b> {data.last.user_summary.next_focus}</p>{/if}
+		{#if isStage && !form?.saved}<a href="/finish" class="btn big">К итогу этапа</a>{:else if !isStage}<p class="small muted">Следующий промежуточный разбор — через неделю после этого{data.sinceLast < 7 ? ` (через ${7 - data.sinceLast} дн.)` : ''}.</p>{/if}
+		<p class="small" style="margin-bottom: 0"><button type="button" class="link small" onclick={() => (newOne = true)}>Начать новый разбор</button></p>
+	</div>
+{:else if !data.review && !busy}
 	<form method="POST" action="?/say" use:enhance={sending} class="card">
 		<input type="hidden" name="model" value={model} />
 		<input type="hidden" name="kind" value={data.kind} />

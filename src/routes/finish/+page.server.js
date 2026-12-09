@@ -4,7 +4,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { getDb, now } from '$lib/server/db.js';
 import { getStages, getStage } from '$lib/server/content.js';
-import { getProfile, checkUnlock, advanceStage, stageStartedAt, daysSince, LAST_STAGE } from '$lib/server/stages.js';
+import { getProfile, checkUnlock, advanceStage, stageStartedAt, daysSince, LAST_STAGE, stageDays } from '$lib/server/stages.js';
 import { stageTasks } from '$lib/server/guide.js';
 import { getScenario, setScenario } from '$lib/server/scenario.js';
 import { practiceStats, shifts } from '$lib/server/feed.js';
@@ -46,7 +46,7 @@ export function load() {
 		n,
 		title: getStage(n)?.title ?? '',
 		next: n < LAST_STAGE ? (getStage(n + 1)?.title ?? '') : null,
-		days: daysSince(started) + 1,
+		days: stageDays(n) + 1,
 		screen,
 		steps: ['summary', ...['gad7', 'rerating', 'review'].filter((k) => need.includes(k))],
 		done,

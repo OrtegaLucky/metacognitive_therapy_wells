@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getDb, now } from '$lib/server/db.js';
 import { getStage } from '$lib/server/content.js';
-import { getProfile, stageStartedAt, checkUnlock, daysSince, runStart } from '$lib/server/stages.js';
+import { getProfile, stageStartedAt, checkUnlock, daysSince, runStart, stageDays } from '$lib/server/stages.js';
 import { chatJson, speechRules, modelLabel } from '$lib/server/llm.js';
 import { BELIEF_LABEL, JOURNAL_KINDS, RATING_CONTEXT, EXERCISES } from '$lib/labels.js';
 import { EXPERIMENT_KINDS } from '$lib/experiments.js';
@@ -47,7 +47,7 @@ export function stageData(stage) {
 	const started = stageStartedAt(stage);
 	const today = day(now());
 	const out = [];
-	out.push(`Сегодня ${today}. Этап ${stage}: «${st?.title}». Цель: ${st?.goal}. Начат ${day(started)} (дней на этапе: ${daysSince(started)}).`);
+	out.push(`Сегодня ${today}. Этап ${stage}: «${st?.title}». Цель: ${st?.goal}. Начат ${day(started)} (дней на этапе: ${stageDays(stage)}).`);
 	if (st?.tasks?.length) out.push('Задания этапа:\n' + st.tasks.map((t) => '- ' + t).join('\n'));
 	const unlock = checkUnlock(stage);
 	if (unlock.hasRule) out.push('Условия перехода:\n' + unlock.items.map((i) => `- ${i.done ? '✓' : '○'} ${i.label}`).join('\n'));
@@ -171,6 +171,13 @@ const rowToReview = (r) => r && { ...r, messages: parse(r.messages, []), model_s
 export function openReview(stage, kind = 'stage') {
 	return rowToReview(
 		getDb().prepare('SELECT * FROM stage_reviews WHERE stage = ? AND kind = ? AND saved_at IS NULL AND started_at >= ? ORDER BY id DESC LIMIT 1').get(stage, kind, stageStartedAt(stage))
+	);
+}
+
+/** Последний сохранённый разбор этого вида на текущем этапе или null. */
+export function lastReview(stage, kind = 'stage') {
+	return rowToReview(
+		getDb().prepare('SELECT * FROM stage_reviews WHERE stage = ? AND kind = ? AND saved_at IS NOT NULL AND started_at >= ? ORDER BY id DESC LIMIT 1').get(stage, kind, stageStartedAt(stage))
 	);
 }
 

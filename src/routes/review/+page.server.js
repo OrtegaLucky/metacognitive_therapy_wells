@@ -5,7 +5,7 @@ import { getDb, now } from '$lib/server/db.js';
 import { getStage } from '$lib/server/content.js';
 import { getProfile, checkUnlock } from '$lib/server/stages.js';
 import { LlmError, DEFAULT_MODEL, modelList } from '$lib/server/llm.js';
-import { openReview, savedReviews, reviewStep, daysSinceReview, kindOf, FINISH_TEXT, REVIEW_KINDS } from '$lib/server/review.js';
+import { openReview, lastReview, savedReviews, reviewStep, daysSinceReview, kindOf, FINISH_TEXT, REVIEW_KINDS } from '$lib/server/review.js';
 
 export function load({ url }) {
 	const stage = getProfile().current_stage;
@@ -16,6 +16,7 @@ export function load({ url }) {
 		kindLabel: REVIEW_KINDS[kind],
 		title: getStage(stage)?.title ?? '',
 		review: openReview(stage, kind),
+		last: lastReview(stage, kind),
 		otherOpen: !!openReview(stage, kind === 'stage' ? 'interim' : 'stage'),
 		sinceLast: daysSinceReview(stage),
 		unlock: checkUnlock(stage),

@@ -38,6 +38,10 @@
 		{#if c.alt}<p class="small alt"><a href={c.alt.href}>{c.alt.label}</a></p>{/if}
 	</div>
 
+	{#if data.finishReady && c.key !== 'finish' && c.key !== 'advance'}
+		<a class="card finish-strip" href="/finish"><Icon name="list-check" size={22} style="color: var(--accent)" /><span class="grow"><b>Этап {data.n} готов к итогу</b><br /><span class="muted small">4 шага по 3–7 минут, потом — переход на этап {data.n + 1}</span></span><Icon name="chevron-right" size={20} style="color: var(--icon)" /></a>
+	{/if}
+
 	{#if data.trigger}
 		<form
 			method="POST"
@@ -104,6 +108,16 @@
 </div>
 
 <style>
+	.finish-strip {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		color: inherit;
+		text-decoration: none;
+	}
+	.finish-strip .grow {
+		flex: 1;
+	}
 	.qc-q {
 		margin: 0;
 		line-height: 1.4;

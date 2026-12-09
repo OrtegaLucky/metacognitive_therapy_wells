@@ -2,14 +2,14 @@
 // Порядок главного дела: продолжить начатый итог этапа → дело дня, время которого пришло → итог этапа открыт →
 // этап застрял → задание этапа → GAD-7 давно не проходили → «на сегодня всё».
 // (Возврат после перерыва — отдельный экран /welcome, на него ведёт главная.)
-import { getDb } from './db.js';
+import { getDb, now as nowIso } from './db.js';
 import { getStage } from './content.js';
-import { getProfile, daysSince, stageStartedAt, LAST_STAGE } from './stages.js';
+import { getProfile, daysSince, stageStartedAt, LAST_STAGE, stageDays } from './stages.js';
 import { loadRules, firstTime } from './reminders.js';
 import { nextStep, stageTasks } from './guide.js';
 import { getDaily } from './daily.js';
 import { daySummary, mskMinutes, hm, experimentStep } from './feed.js';
-import { getScenario } from './scenario.js';
+import { getScenario, setScenario } from './scenario.js';
 import { daysSinceReview } from './review.js';
 import { EXPERIMENT_KINDS } from '$lib/experiments.js';
 
@@ -48,6 +48,8 @@ export function mainCard(n = getProfile().current_stage, items = dayItems(n)) {
 	const now = mskMinutes();
 	const tasks = stageTasks(n);
 	const fin = getScenario(`finish:${n}`);
+	// Практика этапа выполнена — отмечаем, с какого момента можно подводить итог (по отметке remind.js шлёт приглашение в Telegram)
+	if (tasks.hasRule && tasks.practiceOk && !tasks.ok && !fin?.ready_at) setScenario(`finish:${n}`, { step: 0, ...fin, ready_at: nowIso() });
 
 	// 1. Начатый итог этапа
 	if (tasks.hasRule && tasks.practiceOk && fin?.step > 0 && !tasks.ok)
@@ -77,7 +79,7 @@ export function mainCard(n = getProfile().current_stage, items = dayItems(n)) {
 		return { key: 'advance', kicker: `Этап ${n} пройден`, title: `Перейти на этап ${n + 1}`, icon: 'circle-check', button: 'Подвести и перейти', href: '/finish' };
 
 	// 4. Этап застрял: заметно дольше срока, практика не выполнена, разбора давно не было
-	const onStage = daysSince(stageStartedAt(n)) + 1;
+	const onStage = stageDays(n) + 1;
 	if (tasks.hasRule && !tasks.practiceOk && onStage > stageDuration(n) + 3 && daysSinceReview(n) >= 7)
 		return { key: 'stuck', kicker: `День ${onStage} этапа`, title: 'Посмотрим, что мешает', text: 'Короткий разговор: что не получается и как облегчить', icon: 'message-circle', button: 'Поговорить', href: '/review?kind=interim' };
 

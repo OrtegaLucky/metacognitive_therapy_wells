@@ -3,9 +3,10 @@
 // После перерыва в 2 дня и больше — сначала экран «С возвращением» (/welcome), один раз за день.
 import { redirect } from '@sveltejs/kit';
 import { getStage } from '$lib/server/content.js';
-import { getProfile, daysSince, stageStartedAt } from '$lib/server/stages.js';
+import { getProfile, daysSince, stageStartedAt, stageDays } from '$lib/server/stages.js';
 import { getDaily } from '$lib/server/daily.js';
 import { dayItems, mainCard } from '$lib/server/now.js';
+import { stageTasks } from '$lib/server/guide.js';
 import { daySummary, practiceStats, daysSinceLastPractice, todayKey } from '$lib/server/feed.js';
 import { getScenario } from '$lib/server/scenario.js';
 
@@ -30,10 +31,14 @@ export function load({ url }) {
 	return {
 		n,
 		title: stage?.title ?? '',
-		days: daysSince(stageStartedAt(n)) + 1,
+		days: stageDays(n) + 1,
 		items,
 		ring: { done: ring.filter((i) => i.done).length, total: ring.length },
 		card: mainCard(n, items),
+		finishReady: (() => {
+			const t = stageTasks(n);
+			return t.hasRule && t.practiceOk && !t.ok;
+		})(),
 		trigger: enabled.includes('trigger'),
 		worryTime: items.find((i) => i.key === 'worry')?.time ?? '',
 		postponed: s.postponed,

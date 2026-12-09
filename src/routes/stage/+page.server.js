@@ -3,7 +3,7 @@ import { daysSinceReview } from '$lib/server/review.js';
 import { fail, redirect } from '@sveltejs/kit';
 import { getDb } from '$lib/server/db.js';
 import { getStage, getStageHtml, getStages, stageSpeech as speechParts } from '$lib/server/content.js';
-import { getProfile, checkUnlock, advanceStage, stageStartedAt, daysSince, LAST_STAGE } from '$lib/server/stages.js';
+import { getProfile, checkUnlock, advanceStage, stageStartedAt, daysSince, LAST_STAGE, stageDays } from '$lib/server/stages.js';
 import { stageBlocks } from '$lib/program.js';
 
 export function load() {
@@ -20,7 +20,7 @@ export function load() {
 		stage: getStage(n),
 		html: getStageHtml(n),
 		speech: speechParts(n),
-		days: daysSince(started),
+		days: stageDays(n),
 		blocks: stageBlocks(n, getStages()),
 		expDone,
 		review: review && { ...JSON.parse(review.user_summary || '{}'), saved_at: review.saved_at },

@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getDb, now } from '$lib/server/db.js';
 import { getStage } from '$lib/server/content.js';
-import { getProfile, stageStartedAt, daysSince, runStart } from '$lib/server/stages.js';
+import { getProfile, stageStartedAt, daysSince, runStart, stageDays } from '$lib/server/stages.js';
 import { catalog, topicData, mechanicTitle, angleLabel } from '$lib/server/topics.js';
-import { nextStep } from '$lib/server/guide.js';
+import { nextStep, transition } from '$lib/server/guide.js';
 import { chatJson, speechRules, modelLabel } from '$lib/server/llm.js';
 import { entryText } from '$lib/server/review.js';
 import { loadRules, firstTime } from '$lib/server/reminders.js';
@@ -96,10 +96,15 @@ function dailyData(kind) {
 	const today = mskDay();
 	const out = [];
 	out.push(
-		`Сейчас ${WEEKDAYS[msk().getUTCDay()]}, ${dm(today)}, ${hm(now())} по Москве. Этап ${n} из 11: «${st?.title}». Цель этапа: ${st?.goal}. День на этапе: ${daysSince(stageStartedAt(n)) + 1}.`
+		`Сейчас ${WEEKDAYS[msk().getUTCDay()]}, ${dm(today)}, ${hm(now())} по Москве. Этап ${n} из 11: «${st?.title}». Цель этапа: ${st?.goal}. День на этапе: ${stageDays(n) + 1}.`
 	);
-	const next = nextStep(n);
-	if (next) out.push(`Следующий шаг этапа (выполнено условий перехода: ${next.done} из ${next.total}): ${next.title}.`);
+	const tr = transition(n);
+	if (tr.hasRule)
+		out.push(
+			`Переход на этап ${tr.next.n} «${tr.next.title}» (выполнено условий: ${tr.items.filter((i) => i.done).length} из ${tr.items.length}):\n` +
+				tr.items.map((i) => `- ${i.done ? 'выполнено' : 'НЕ выполнено'}: ${i.label}`).join('\n') +
+				`\nЧто сделать дальше: ${tr.todo.title}${tr.todo.text ? '. ' + tr.todo.text : ''}`
+		);
 
 	const rules = loadRules(db);
 	const enabled = st?.journal_kinds_enabled ?? [];

@@ -85,6 +85,38 @@ function describe(it) {
 // Всё остальное — практика этапа. Итог открывается, когда практика выполнена.
 export const FINISH_KEYS = ['gad7', 'rerating', 'review'];
 
+/**
+ * Переход на следующий этап — для «Мой путь», «Сейчас» и модели.
+ * { hasRule, ok, practiceOk, next: { n, title }, items: [{ label, done, finish }], todo: { title, text, button, href } }
+ */
+export function transition(n) {
+	const u = checkUnlock(n);
+	if (!u.hasRule || n >= LAST_STAGE) return { hasRule: false };
+	const practiceOk = u.items.filter((i) => !FINISH_KEYS.includes(i.key)).every((i) => i.done);
+	const missing = u.items.filter((i) => !i.done).map((i) => i.label.charAt(0).toLowerCase() + i.label.slice(1));
+	let todo;
+	if (u.ok) todo = { title: `Все условия выполнены — можно переходить на этап ${n + 1}`, button: 'Подвести и перейти', href: '/finish' };
+	else if (practiceOk)
+		todo = {
+			title: 'Практика этапа выполнена — осталось подвести итог',
+			text: `Не хватает: ${missing.join('; ')}. Это экран «Итог этапа»: 4 коротких шага по 3–7 минут, можно по частям; в конце — переход.`,
+			button: 'Подвести итог этапа',
+			href: '/finish'
+		};
+	else {
+		const s = nextStep(n);
+		todo = { title: s.title, text: s.text ?? '', button: s.button, href: s.href };
+	}
+	return {
+		hasRule: true,
+		ok: u.ok,
+		practiceOk,
+		next: { n: n + 1, title: getStage(n + 1)?.title ?? '' },
+		items: u.items.map((i) => ({ label: i.label, done: i.done, finish: FINISH_KEYS.includes(i.key) })),
+		todo
+	};
+}
+
 /** Задачи этапа n, разделённые на практику и итог. */
 export function stageTasks(n) {
 	const u = checkUnlock(n);

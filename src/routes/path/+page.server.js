@@ -1,8 +1,8 @@
 // «Мой путь» (docs/ux/03-structure.md, раздел 5): этап сейчас, сдвиги, о чём беспокоился, «Моё», маршрут, лента по дням.
 import { getDb } from '$lib/server/db.js';
 import { getStage } from '$lib/server/content.js';
-import { getProfile, daysSince, stageStartedAt, runStart } from '$lib/server/stages.js';
-import { stageTasks } from '$lib/server/guide.js';
+import { getProfile, daysSince, stageStartedAt, runStart, stageDays } from '$lib/server/stages.js';
+import { stageTasks, transition } from '$lib/server/guide.js';
 import { stageDuration } from '$lib/server/now.js';
 import { practiceStats, shifts, worryWeek, worryTopics, feedDays, dayStartIso, addDays, todayKey } from '$lib/server/feed.js';
 import { JOURNAL_KINDS } from '$lib/labels.js';
@@ -63,7 +63,8 @@ export function load() {
 	return {
 		n,
 		title: stage?.title ?? '',
-		day: daysSince(stageStartedAt(n)) + 1,
+		day: stageDays(n) + 1,
+		tr: transition(n),
 		duration: stageDuration(n),
 		tasks: { hasRule: t.hasRule, practiceDone: t.practiceDone, practiceTotal: t.practice.length, finishDone: t.finishDone, finishTotal: t.finish.length },
 		tiles: {

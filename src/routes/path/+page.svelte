@@ -36,6 +36,20 @@
 		{/if}
 	</a>
 
+	{#if data.tr.hasRule}
+		<div class="card" id="transition">
+			<div class="sec">Переход на этап {data.tr.next.n}{data.tr.next.title ? ` · ${data.tr.next.title}` : ''}</div>
+			<ul class="conds">
+				{#each data.tr.items as it}
+					<li><Icon name={it.done ? 'circle-check' : 'circle'} size={18} style="color: {it.done ? 'var(--accent)' : 'var(--icon)'}" /><span class:muted={it.done}>{it.label}</span></li>
+				{/each}
+			</ul>
+			<p class="small todo"><b>{data.tr.todo.title}</b>{#if data.tr.todo.text}<br /><span class="muted">{data.tr.todo.text}</span>{/if}</p>
+			{#if data.tr.todo.href && data.tr.todo.button}<a class="btn" href={data.tr.todo.href}>{data.tr.todo.button}</a>{/if}
+			<p class="small muted ask">Можно спросить и у модели: в <a href="/daily">дейли</a> — «когда переход?» или «чего не хватает?».</p>
+		</div>
+	{/if}
+
 	<div class="card">
 		<div class="sec">Сдвиги</div>
 		<div class="tiles">
@@ -117,6 +131,24 @@
 	}
 	.track {
 		margin-top: 8px;
+	}
+	.conds {
+		list-style: none;
+		padding: 0;
+		margin: 8px 0 0;
+	}
+	.conds li {
+		display: flex;
+		gap: 8px;
+		align-items: flex-start;
+		padding: 4px 0;
+		line-height: 1.35;
+	}
+	.todo {
+		margin: 12px 0 10px;
+	}
+	.ask {
+		margin: 10px 0 0;
 	}
 	.sec {
 		font-weight: 500;

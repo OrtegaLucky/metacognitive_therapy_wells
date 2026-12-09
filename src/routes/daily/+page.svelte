@@ -6,6 +6,8 @@
 	import { onMount, tick } from 'svelte';
 	import { createVoice, readSpeaker } from '$lib/speak.js';
 	import { startRecording, transcribe } from '$lib/recorder.js';
+	import QuickAnswer from '$lib/QuickAnswer.svelte';
+	import { QUICK_TYPES, answerFromData } from '$lib/form-answer.js';
 	import Face from '$lib/Face.svelte';
 	import Subtitles from '$lib/Subtitles.svelte';
 	import Thinking from '$lib/Thinking.svelte';
@@ -19,8 +21,8 @@
 	const userTurns = $derived(messages.filter((m) => m.role === 'user').length);
 	const s = $derived(data.daily?.saved_at ? data.daily.summary : null);
 	const lastAssistant = $derived(messages.findLast((m) => m.role === 'assistant'));
-	// Модель спросила «от 0 до 10» — показываем кнопки шкалы (последняя реплика — её)
-	const scaleForm = $derived(messages.at(-1)?.role === 'assistant' && messages.at(-1).form?.type === 'scale' ? messages.at(-1).form : null);
+	// Модель спросила число, «да/нет» или вариант — показываем кнопки (последняя реплика — её)
+	const quickForm = $derived(messages.at(-1)?.role === 'assistant' && QUICK_TYPES.includes(messages.at(-1).form?.type) ? messages.at(-1).form : null);
 
 	let model = $state(data.defaultModel);
 	let text = $state('');
@@ -194,8 +196,7 @@
 
 	const sending = ({ formData }) => {
 		const finishing = !!formData.get('finish');
-		const scale = formData.get('scale');
-		const said = finishing ? data.finishText : scale !== null ? `${scale} из 10` : String(formData.get('text') ?? '');
+		const said = finishing ? data.finishText : formData.get('form') ? (answerFromData(quickForm, formData) ?? '') : String(formData.get('text') ?? '');
 		busy = true;
 		if (said) pending = said;
 		// Распознавание уже прошло (если был голос) — дальше «думаю»
@@ -353,19 +354,8 @@
 		<div class="subwrap"><Thinking stages={thinkStages} step={thinkStep} /></div>
 	{/if}
 
-	{#if scaleForm && !busy && thinkStep < 0 && micMode === 'idle'}
-		<form method="POST" action="?/say" use:enhance={sending} class="scale">
-			<input type="hidden" name="model" value={model} />
-			<input type="hidden" name="kind" value={data.kind} />
-			<input type="hidden" name="speaker" value={voiceName} />
-			<input type="hidden" name="form" value="1" />
-			<div class="nums">
-				{#each Array.from({ length: 11 }, (_, i) => i) as i}
-					<button type="submit" name="scale" value={i} class="num">{i}</button>
-				{/each}
-			</div>
-			<div class="ends small muted"><span>{scaleForm.low}</span><span>{scaleForm.high}</span></div>
-		</form>
+	{#if quickForm && !busy && thinkStep < 0 && micMode === 'idle'}
+		{#key messages.length}<QuickAnswer form={quickForm} hidden={{ model, kind: data.kind, speaker: voiceName }} submit={sending} />{/key}
 	{/if}
 
 	{#if form?.error}<p class="error small">{form.error}</p>{/if}
@@ -494,24 +484,6 @@
 	.said {
 		font-size: 19px;
 		line-height: 1.6;
-	}
-	.scale {
-		margin: 8px 0 4px;
-	}
-	.scale .nums {
-		display: grid;
-		grid-template-columns: repeat(11, 1fr);
-		gap: 4px;
-	}
-	.scale .num {
-		padding: 10px 0;
-		min-width: 0;
-		font-weight: 600;
-	}
-	.scale .ends {
-		display: flex;
-		justify-content: space-between;
-		margin-top: 4px;
 	}
 	.transcript {
 		margin-top: 10px;

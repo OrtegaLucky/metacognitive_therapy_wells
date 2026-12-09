@@ -4,6 +4,8 @@
 	import { fmtDate } from '$lib/labels.js';
 	import { createVoice, readSpeaker } from '$lib/speak.js';
 	import { startRecording, transcribe } from '$lib/recorder.js';
+	import QuickAnswer from '$lib/QuickAnswer.svelte';
+	import { QUICK_TYPES, answerFromData } from '$lib/form-answer.js';
 
 	let { data, form } = $props();
 
@@ -109,6 +111,8 @@
 	// Модель попросила оценить убеждения — показываем ползунки
 	const lastForm = $derived(messages.at(-1)?.role === 'assistant' && messages.at(-1).form?.type === 'ratings' ? messages.at(-1).form : null);
 	const valOf = (b) => vals[b.id] ?? b.last ?? 50;
+	// Число, «да/нет», вариант или шкала — кнопки быстрого ответа
+	const quickForm = $derived(messages.at(-1)?.role === 'assistant' && QUICK_TYPES.includes(messages.at(-1).form?.type) ? messages.at(-1).form : null);
 	const anyTouched = $derived(!!lastForm?.beliefs.some((b) => touched[b.id]));
 
 	onMount(() => {
@@ -137,7 +141,9 @@
 		pending = formData.get('finish')
 			? data.finishText
 			: formData.get('form')
-				? 'Оценки сейчас: ' + (lastForm?.beliefs ?? []).filter((b) => touched[b.id]).map((b) => `${valOf(b)}%`).join(', ')
+				? lastForm
+					? 'Оценки сейчас: ' + lastForm.beliefs.filter((b) => touched[b.id]).map((b) => `${valOf(b)}%`).join(', ')
+					: answerFromData(quickForm, formData)
 				: String(formData.get('text') ?? '') || null;
 		text = '';
 		stopVoice();
@@ -299,6 +305,12 @@
 			{/each}
 			<button type="submit" class="big" disabled={!anyTouched}>Ответить оценками</button>
 		</form>
+	{/if}
+	{#if quickForm && !busy}
+		<div class="card">
+			{#key messages.length}<QuickAnswer form={quickForm} hidden={{ model, kind: data.kind, speaker: voiceName }} submit={sending} />{/key}
+			<p class="small muted" style="margin-bottom: 0">Или ответьте словами ниже.</p>
+		</div>
 	{/if}
 	<form method="POST" action="?/say" use:enhance={sending} bind:this={sayForm} class="card">
 		<input type="hidden" name="model" value={model} />

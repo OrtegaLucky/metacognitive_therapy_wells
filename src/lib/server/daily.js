@@ -266,7 +266,7 @@ export async function dailyStep(text, modelId, kind, speaker = '', formFd = null
 
 	const next = [...history];
 	if (text) next.push({ role: 'user', content: text });
-	const form = summary ? null : cleanForm(data?.form, ['scale']);
+	const form = summary ? null : cleanForm(data?.form, ['scale', 'choice', 'number']);
 	const msg = { role: 'assistant', content: reply, model: modelId, modelLabel: modelLabel(modelId), ms, ...(form && { form }) };
 	next.push(msg);
 

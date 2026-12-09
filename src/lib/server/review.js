@@ -220,9 +220,9 @@ export async function reviewStep(text, modelId, kind = 'stage', speaker = '', fo
 	let direct = [];
 	if (formFd) {
 		const a = formAnswer(history.at(-1)?.form, formFd);
-		if (!a) throw new Error('Не вижу оценок — подвиньте ползунки или ответьте словами.');
+		if (!a) throw new Error('Не вижу ответа — выберите вариант или ответьте словами.');
 		text = a.text;
-		direct = a.ratings;
+		direct = a.ratings ?? []; // да/нет, выбор, число — без оценок
 	}
 	if (!text && history.length) throw new Error('Пустое сообщение');
 
@@ -234,7 +234,7 @@ export async function reviewStep(text, modelId, kind = 'stage', speaker = '', fo
 	const reply = str(data?.reply, 4000) || '…';
 	// в первом ходе человек ещё ничего не называл; оценки ползунками уже записаны — модель их не повторяет
 	const ratings = text ? cleanRatings(data?.ratings).filter((r) => !direct.some((d) => d.id === r.id)) : [];
-	const form = cleanForm(data?.form, ['ratings']);
+	const form = cleanForm(data?.form, ['ratings', 'choice', 'number', 'scale']);
 	const s = data?.done ? data.summary : null;
 	const summary = s
 		? {

@@ -1,7 +1,7 @@
 <script>
 	// «С возвращением» — макет docs/ux/04-design.md, раздел 15. Без «вы пропустили N дней»: только где мы были и что накоплено.
 	import { onDestroy } from 'svelte';
-	import { createVoice, readSpeaker, chunks } from '$lib/speak.js';
+	import { createVoice, readSpeaker } from '$lib/speak.js';
 	import Icon from '$lib/Icon.svelte';
 
 	let { data } = $props();
@@ -18,7 +18,7 @@
 		const id = ++runId;
 		const sp = readSpeaker();
 		try {
-			for (const part of chunks(data.recap)) if (id === runId) await voice.say(part, sp);
+			await voice.speakAll(data.recap, sp); // растущие куски по цепочке; «Остановить» обрывает её
 		} catch (e) {
 			readError = 'Не получилось озвучить: ' + (e?.message ?? e);
 		}

@@ -2,7 +2,7 @@
 	import { onDestroy } from 'svelte';
 	import { fmtDate } from '$lib/labels.js';
 	import { EXPERIMENT_KINDS } from '$lib/experiments.js';
-	import { createVoice, readSpeaker } from '$lib/speak.js';
+	import { createVoice, readSpeaker, joinParagraphs } from '$lib/speak.js';
 
 	let { data, form } = $props();
 	const n = $derived(data.profile.current_stage);
@@ -10,7 +10,7 @@
 	const items = $derived(data.unlock.items ?? []);
 	const doneCount = $derived(items.filter((i) => i.done).length);
 
-	// Озвучка описания этапа: по кускам, следующий кусок готовится, пока звучит текущий
+	// Озвучка описания этапа: растущие куски по цепочке (speak.js → speakAll)
 	const voice = createVoice();
 	let reading = $state(false);
 	let readError = $state('');
@@ -23,10 +23,8 @@
 		const id = ++runId;
 		const sp = readSpeaker();
 		try {
-			for (let i = 0; i < data.speech.length && id === runId; i++) {
-				if (data.speech[i + 1]) voice.preload(data.speech[i + 1], sp);
-				await voice.say(data.speech[i], sp);
-			}
+			// Абзацы — одним текстом через нарезку: первый кусок короткий, звучит почти сразу (docs/voice)
+			await voice.speakAll(joinParagraphs(data.speech), sp);
 		} catch (e) {
 			readError = 'Не получилось озвучить: ' + (e?.message ?? e);
 		}

@@ -1,14 +1,19 @@
-// Голос и сигнал для упражнений и времени для беспокойства.
+// Голос и сигнал для упражнений, времени для беспокойства и разговоров.
 // unlock() вызывать прямо в обработчике нажатия — иначе iPhone не даст звук.
+// Длинный текст — speakAll(): «растущие куски» (speech-parts.js) по цепочке, docs/voice/01-spec.md.
 import { unlockAudio, ensureRunning } from '$lib/audio.js';
 import { createLipsync } from '$lib/lipsync.js';
 import { speech } from '$lib/speech.svelte.js';
+import { speechParts, joinParagraphs } from '$lib/speech-parts.js';
+
+export { speechParts, joinParagraphs };
 
 /**
  * onLevel(level 0..1, shapes) — на каждом кадре речи (для аватара); после фразы — onLevel(0, null).
  * shapes — формы рта по звуку { aa, ee, ih, oh, ou } (lipsync.js).
  * show — показывать лицо и субтитры поверх экрана (SpeechOverlay); false — экран рисует лицо сам.
- * onStart(text, durationMs) — кусок текста начал звучать (для своих субтитров).
+ * onStart(text, durationMs, part) — кусок начал звучать (для своих субтитров);
+ *   part — { index, count, offset, full }: номер куска, сколько всего, где он начинается в полном тексте full.
  * keep — не прятать лицо между фразами (упражнения: слово за словом); убрать — release() или stop().
  */
 export function createVoice({ onLevel: own, show = true, onStart, keep = false } = {}) {
@@ -47,6 +52,53 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 		return ensureRunning(unlocked.resumed);
 	}
 
+	/** Раскодировать звук (null — звук не включён или остановлено). */
+	async function decode(bytes) {
+		const c = await ctx();
+		if (!c || stopped) return null;
+		return c.decodeAudioData(bytes.slice(0));
+	}
+
+	/** Проиграть готовый звук; промис завершается, когда кусок договорён (или остановлен). */
+	async function play(buf, text, part) {
+		const c = await ctx();
+		if (!c || stopped || !buf) return;
+		onStart?.(text, buf.duration * 1000, part);
+		if (show) {
+			clearTimeout(hideTimer);
+			Object.assign(speech, { active: true, text, start: performance.now(), duration: buf.duration * 1000, stop: () => api.stop() });
+		}
+		await new Promise((resolve) => {
+			current = c.createBufferSource();
+			current.buffer = buf;
+			let raf = 0;
+			// Через анализатор: громкость → рот аватара
+			const an = c.createAnalyser();
+			an.fftSize = 1024;
+			current.connect(an);
+			an.connect(c.destination);
+			const s = new Float32Array(an.fftSize);
+			const mouth = createLipsync(an);
+			const loop = () => {
+				an.getFloatTimeDomainData(s);
+				let sum = 0;
+				for (const v of s) sum += v * v;
+				const level = Math.min(1, Math.sqrt(sum / s.length) * 6);
+				onLevel(level, mouth(level));
+				raf = requestAnimationFrame(loop);
+			};
+			loop();
+			current.onended = () => {
+				cancelAnimationFrame(raf);
+				onLevel(0, null);
+				// Следующий кусок обычно начинается сразу — прячем лицо с задержкой, чтобы не мигало
+				if (show && !keep) hideTimer = setTimeout(() => (speech.active = false), 700);
+				resolve();
+			};
+			current.start();
+		});
+	}
+
 	const api = {
 		unlock() {
 			stopped = false;
@@ -55,50 +107,48 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 		preload(text, speaker) {
 			load(text, speaker).catch(() => {});
 		},
-		/** Произносит текст; промис завершается, когда фраза договорена. */
+		/** Произносит короткую фразу одним куском; промис завершается, когда фраза договорена. */
 		async say(text, speaker) {
 			if (stopped) return;
-			const bytes = await load(text, speaker);
-			const c = await ctx();
-			if (!c || stopped) return;
-			const buf = await c.decodeAudioData(bytes.slice(0));
-			if (stopped) return;
-			onStart?.(text, buf.duration * 1000);
-			if (show) {
-				clearTimeout(hideTimer);
-				Object.assign(speech, { active: true, text, start: performance.now(), duration: buf.duration * 1000, stop: () => api.stop() });
+			const buf = await decode(await load(text, speaker));
+			if (!stopped) await play(buf, text);
+		},
+		/**
+		 * Произносит текст целиком: «растущие куски» (первый — одно предложение), следующий кусок
+		 * заказывается, как только готов текущий (одновременно — не больше одного заказа, порядок соблюдён),
+		 * и заранее раскодируется. Кусок не озвучился — один повтор, затем ошибка.
+		 * Возвращает { full } — текст, как он звучит (пробелы сведены), для субтитров.
+		 */
+		async speakAll(text, speaker) {
+			const parts = speechParts(text);
+			const full = parts.join(' ');
+			if (stopped || !parts.length) return { full };
+			const offsets = [];
+			let at = 0;
+			for (const p of parts) {
+				offsets.push(at);
+				at += p.length + 1;
 			}
-			await new Promise((resolve) => {
-				current = c.createBufferSource();
-				current.buffer = buf;
-				let raf = 0;
-				{
-					// Через анализатор: громкость → рот аватара
-					const an = c.createAnalyser();
-					an.fftSize = 1024;
-					current.connect(an);
-					an.connect(c.destination);
-					const s = new Float32Array(an.fftSize);
-					const mouth = createLipsync(an);
-					const loop = () => {
-						an.getFloatTimeDomainData(s);
-						let sum = 0;
-						for (const v of s) sum += v * v;
-						const level = Math.min(1, Math.sqrt(sum / s.length) * 6);
-						onLevel(level, mouth(level));
-						raf = requestAnimationFrame(loop);
-					};
-					loop();
-				}
-				current.onended = () => {
-					cancelAnimationFrame(raf);
-					onLevel(0, null);
-					// Следующий кусок обычно начинается сразу — прячем лицо с задержкой, чтобы не мигало
-					if (show && !keep) hideTimer = setTimeout(() => (speech.active = false), 700);
-					resolve();
-				};
-				current.start();
-			});
+			const bufs = [];
+			const order = (i) => {
+				if (i >= parts.length || stopped || bufs[i]) return;
+				const bytes = load(parts[i], speaker).catch(() => load(parts[i], speaker)); // один повтор
+				bytes.then(
+					() => order(i + 1),
+					() => {}
+				);
+				bufs[i] = bytes.then(decode);
+				bufs[i].catch(() => {});
+			};
+			order(0);
+			for (let i = 0; i < parts.length; i++) {
+				if (stopped) break;
+				order(i); // цепочка могла оборваться на ошибке — дозаказываем
+				const buf = await bufs[i];
+				if (stopped || !buf) break;
+				await play(buf, parts[i], { index: i, count: parts.length, offset: offsets[i], full });
+			}
+			return { full };
 		},
 		/** Мягкий двойной сигнал (без сервера). */
 		async chime() {
@@ -148,24 +198,4 @@ export function readSpeaker() {
 	} catch {
 		return 'xenia';
 	}
-}
-
-/** Делит текст на куски до n знаков по границам предложений — для озвучки длинных ответов. */
-export function chunks(text, n = 900) {
-	const out = [];
-	let cur = '';
-	for (const s of (text ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?…])\s+/)) {
-		if (!s) continue;
-		if (cur && (cur + ' ' + s).length > n) {
-			out.push(cur);
-			cur = '';
-		}
-		cur = cur ? cur + ' ' + s : s;
-		while (cur.length > n) {
-			out.push(cur.slice(0, n));
-			cur = cur.slice(n);
-		}
-	}
-	if (cur) out.push(cur);
-	return out;
 }

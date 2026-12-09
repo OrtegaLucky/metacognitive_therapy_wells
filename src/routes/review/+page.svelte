@@ -2,7 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { onMount, tick } from 'svelte';
 	import { fmtDate } from '$lib/labels.js';
-	import { createVoice, readSpeaker, chunks } from '$lib/speak.js';
+	import { createVoice, readSpeaker } from '$lib/speak.js';
 	import { startRecording, transcribe } from '$lib/recorder.js';
 
 	let { data, form } = $props();
@@ -33,10 +33,7 @@
 		voiceError = '';
 		speaking = true;
 		try {
-			const parts = chunks(said);
-			const speaker = readSpeaker();
-			parts.forEach((p) => voice.preload(p, speaker));
-			for (const p of parts) await voice.say(p, speaker);
+			await voice.speakAll(said, readSpeaker()); // растущие куски по цепочке (docs/voice)
 		} catch (e) {
 			voiceError = 'Озвучка не получилась: ' + e.message;
 		} finally {

@@ -4,7 +4,7 @@
 	// полоса обдумывания по этапам; «Весь разговор» раскрывает переписку; внизу — большой микрофон.
 	import { enhance } from '$app/forms';
 	import { onMount, tick } from 'svelte';
-	import { createVoice, readSpeaker, chunks } from '$lib/speak.js';
+	import { createVoice, readSpeaker } from '$lib/speak.js';
 	import { startRecording, transcribe } from '$lib/recorder.js';
 	import Face from '$lib/Face.svelte';
 	import Subtitles from '$lib/Subtitles.svelte';
@@ -48,9 +48,10 @@
 			level = level * 0.4 + v * 0.6;
 			shapes = sh;
 		},
-		onStart: (t, ms) => {
-			// Кусок начал звучать: «Готовлю голос» закончено, субтитры идут по времени куска
+		onStart: (t, ms, part) => {
+			// Кусок начал звучать: «Готовлю голос» закончено, субтитры идут по времени куска от его места в тексте
 			thinkStep = -1;
+			chunkBase = part?.offset ?? 0;
 			chunkStart = performance.now();
 			chunkDur = ms;
 			chunkLen = t.length;
@@ -68,25 +69,15 @@
 
 	async function speak(said) {
 		voiceError = '';
-		subText = said;
+		subText = said.replace(/\s+/g, ' ').trim(); // как звучит: места кусков считаются по этому тексту
 		subPos = 0;
 		speaking = true;
 		cancelAnimationFrame(raf);
 		tickSubs();
 		try {
-			const parts = chunks(said);
-			const speaker = readSpeaker();
-			parts.forEach((p) => voice.preload(p, speaker));
-			// Смещение каждого куска в полном тексте — для субтитров
-			let from = 0;
-			for (const p of parts) {
-				const at = said.indexOf(p.slice(0, 20), from);
-				chunkBase = at >= 0 ? at : from;
-				chunkDur = 0;
-				await voice.say(p, speaker);
-				from = chunkBase + p.length;
-				if (!speaking) break;
-			}
+			chunkDur = 0;
+			// Растущие куски по цепочке: первый — одно предложение, звучит почти сразу (docs/voice)
+			await voice.speakAll(said, readSpeaker());
 		} catch (e) {
 			voiceError = 'Озвучка не получилась: ' + e.message;
 		} finally {

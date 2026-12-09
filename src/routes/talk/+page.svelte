@@ -2,7 +2,8 @@
 	import { onMount, tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import Avatar from '$lib/Avatar.svelte';
-	import { unlockAudio, ensureRunning, micSession } from '$lib/audio.js';
+	import { micSession } from '$lib/audio.js';
+	import { createVoice } from '$lib/speak.js';
 	import { BELIEF_TYPES, COPING } from '$lib/labels.js';
 
 	let { data, form } = $props();
@@ -20,6 +21,13 @@
 	let mode = $state('idle');
 	let level = $state(0);
 	let chatEl;
+
+	// Голос ответа: растущие куски по цепочке (docs/voice), лицо — свой Avatar на экране
+	const tts = createVoice({
+		show: false,
+		onLevel: (v) => (level = level * 0.4 + v * 0.6),
+		onStart: () => (mode = 'speaking')
+	});
 
 	const messages = $derived(data.conv?.messages ?? []);
 	const draft = $derived(data.conv?.draft ?? null);
@@ -123,7 +131,8 @@
 		recording = false;
 		recStream?.getTracks().forEach((t) => t.stop()); // микрофон выключается сразу
 		// Нажатие «Готово» — жест пользователя: тут же будим звук для озвучки ответа (iPhone)
-		pendingAudio = voiceOn ? unlockAudio() : null;
+		if (voiceOn) tts.unlock();
+		pendingAudio = voiceOn ? true : null;
 		rec?.stop();
 	}
 
@@ -158,7 +167,8 @@
 		if (busy) return;
 		error = '';
 		// Звук включаем прямо по нажатию, до любых ожиданий — иначе iPhone его не даст
-		const audio = unlocked ?? (voiceOn ? unlockAudio() : null);
+		if (!unlocked && voiceOn) tts.unlock();
+		const audio = unlocked ?? (voiceOn ? true : null);
 		busy = true;
 		pending = msg || null;
 		mode = 'thinking';
@@ -178,7 +188,7 @@
 			if (msg === text) text = '';
 			await invalidateAll();
 			scrollDown();
-			if (audio) await say(out.reply, audio.resumed);
+			if (audio) await say(out.reply);
 			else mode = 'idle';
 		} catch (e) {
 			error = 'Нет связи с сервером: ' + (e?.message ?? e);
@@ -189,50 +199,19 @@
 		}
 	}
 
-	let source, raf;
 	function stopVoice() {
-		try {
-			source?.stop();
-		} catch {
-			/* уже остановлен */
-		}
-		cancelAnimationFrame(raf);
+		tts.stop();
 		level = 0;
 		mode = 'idle';
 	}
 
-	async function say(reply, resumed) {
+	async function say(reply) {
 		try {
-			const res = await fetch('/api/tts', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ text: reply.slice(0, 1000), speaker: voice })
-			});
-			if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.status);
-			const bytes = await res.arrayBuffer();
-			const ctx = await ensureRunning(resumed);
-			if (!ctx) throw new Error('телефон не дал включить звук');
-			const buf = await ctx.decodeAudioData(bytes);
-			const analyser = ctx.createAnalyser();
-			analyser.fftSize = 1024;
-			source = ctx.createBufferSource();
-			source.buffer = buf;
-			source.connect(analyser);
-			analyser.connect(ctx.destination);
-			source.onended = stopVoice;
-			source.start();
-			mode = 'speaking';
-			const samples = new Float32Array(analyser.fftSize);
-			const loop = () => {
-				analyser.getFloatTimeDomainData(samples);
-				let sum = 0;
-				for (const v of samples) sum += v * v;
-				level = level * 0.4 + Math.min(1, Math.sqrt(sum / samples.length) * 6) * 0.6;
-				raf = requestAnimationFrame(loop);
-			};
-			loop();
+			await tts.speakAll(reply, voice); // весь ответ, без обрезки
 		} catch (e) {
 			error = 'Ответ не озвучен: ' + (e?.message ?? e);
+		} finally {
+			level = 0;
 			mode = 'idle';
 		}
 	}

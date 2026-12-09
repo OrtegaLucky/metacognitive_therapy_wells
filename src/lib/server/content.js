@@ -32,10 +32,17 @@ export function stageSpeech(number) {
 		.replace(/^\s*(?:[-*]|\d+\.)\s+/gm, '')
 		.replace(/[*_`]/g, '')
 		.replace(/→/g, ' — ');
-	const parts = [];
-	for (const para of plain.split(/\n\s*\n/).map((p) => p.replace(/\s*\n\s*/g, '. ').replace(/\.\.+/g, '.').trim()).filter(Boolean)) {
-		if (parts.length && (parts.at(-1) + ' ' + para).length <= 900) parts[parts.length - 1] += ' ' + para;
-		else for (let i = 0; i < para.length; i += 900) parts.push(para.slice(i, i + 900));
-	}
-	return parts;
+	// Абзацы целиком; строки внутри (пункты списка) — через точку, если в конце строки нет своего знака.
+	// Куски для голоса режет speakAll (speech-parts.js) — здесь не режем, чтобы не рвать слова.
+	return plain
+		.split(/\n\s*\n/)
+		.map((para) =>
+			para
+				.split(/\s*\n\s*/)
+				.map((l) => l.trim())
+				.filter(Boolean)
+				.map((l, i, all) => (i < all.length - 1 && !/[.!?…:;,—–-]$/.test(l) ? l + '.' : l))
+				.join(' ')
+		)
+		.filter(Boolean);
 }

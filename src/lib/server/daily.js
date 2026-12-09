@@ -81,6 +81,7 @@ export function dailyLine(r) {
 	return (
 		`вечер ${dm(r.day)}: ${cut(s.note, 300) || '—'}` +
 		(s.question_answer ? `; по вопросу дня заметил — ${cut(s.question_answer, 300)}` : '') +
+		(s.topic?.takeaway ? `; понятие «${mechanicTitle(s.topic.mechanic)}» — ${cut(s.topic.takeaway, 200)}` : '') +
 		(worked ? `; якорь сработал — ${worked}` : '') +
 		(s.anchor_next ? `; якорь на завтра — ${cut(s.anchor_next, 200)}` : '')
 	);
@@ -139,20 +140,22 @@ function dailyData(kind) {
 
 	if (kind === 'morning') {
 		out.push(entries(shiftDay(today, -1), 'Вчера в приложении'));
-		const t = topicData(n, runStart(), today);
+		const t = topicData(n, runStart(), today, 'morning');
 		if (t.text) out.push(t.text);
 	} else {
 		const m = getDaily('morning', today);
 		out.push(m?.saved_at ? 'Сегодня утром: ' + dailyLine(m) : 'Утреннего дейли сегодня не было.');
 		out.push(entries(today, 'Сегодня в приложении'));
-		// Примеры на случай, если вопрос дня не поймали, а сегодняшних триггеров не хватает
-		const notes = db
-			.prepare("SELECT payload FROM journal_entries WHERE kind = 'trigger' AND created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT 6")
-			.all(dayStart(shiftDay(today, -7)), dayStart(today))
-			.map((e) => parse(e.payload, {}).note)
-			.filter(Boolean);
-		if (notes.length) out.push('Триггеры прошлых дней (для примеров): ' + notes.map((n) => `«${n}»`).join(', ') + '.');
+		const t = topicData(n, runStart(), today, 'evening');
+		if (t.text) out.push(t.text);
 	}
+	// Примеры для ступени «найти у себя» и для разбора непойманного вопроса дня
+	const notes = db
+		.prepare("SELECT payload FROM journal_entries WHERE kind = 'trigger' AND created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT 6")
+		.all(dayStart(shiftDay(today, -7)), dayStart(today))
+		.map((e) => parse(e.payload, {}).note)
+		.filter(Boolean);
+	if (notes.length) out.push('Триггеры прошлых дней (для примеров): ' + notes.map((x) => `«${x}»`).join(', ') + '.');
 	return out.join('\n\n');
 }
 
@@ -160,21 +163,28 @@ function prompt(kind) {
 	return fs.readFileSync(path.resolve('content/prompts/daily.md'), 'utf8').replace('{{MODE}}', MODE[kind]).replace('{{DATA}}', dailyData(kind));
 }
 
+/** Понятие дня из итога: код из каталога (не узнали — подобранное на сегодня), пройденные ступени, слова человека. */
+function cleanTopic(kind, raw) {
+	const cat = catalog();
+	const t = raw && typeof raw === 'object' ? raw : {};
+	const mechanic = cat.mechanics.some((m) => m.id === t.mechanic) ? t.mechanic : topicData(getProfile().current_stage, runStart(), mskDay(), kind).pick?.mechanic;
+	if (!mechanic) return null;
+	const ids = (cat.steps ?? []).map((x) => x.id);
+	const steps = [...new Set((Array.isArray(t.steps) ? t.steps : []).map(String))].filter((x) => ids.includes(x));
+	const topic = { mechanic, steps, takeaway: str(t.takeaway, 400) };
+	if (kind === 'morning') topic.words = str(t.words, 300);
+	return topic;
+}
+
 /** Проверяет итог от модели и оставляет только понятные поля. */
 function cleanSummary(kind, s) {
 	if (!s || typeof s !== 'object') return null;
 	if (kind === 'morning') {
 		const score = Number(s.mood_score);
-		// Тема: механика и угол — из каталога; не узнали — та, что подобрана на сегодня
-		const cat = catalog();
-		const pick = topicData(getProfile().current_stage, runStart(), mskDay()).pick;
-		const t = s.topic && typeof s.topic === 'object' ? s.topic : {};
-		const mechanic = cat.mechanics.some((m) => m.id === t.mechanic) ? t.mechanic : pick?.mechanic;
-		const angle = cat.angles.some((a) => a.id === t.angle) ? t.angle : pick?.angle;
 		return {
 			mood: str(s.mood, 200),
 			mood_score: s.mood_score != null && Number.isInteger(score) && score >= 0 && score <= 10 ? score : null,
-			topic: mechanic ? { mechanic, angle: angle ?? '', takeaway: str(t.takeaway, 400) } : null,
+			topic: cleanTopic('morning', s.topic),
 			question: str(s.question, 300),
 			check: str(s.check, 120),
 			plan: (Array.isArray(s.plan) ? s.plan : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 5),
@@ -185,6 +195,7 @@ function cleanSummary(kind, s) {
 	const min = Math.round(Number(w?.minutes));
 	return {
 		note: str(s.note, 600),
+		topic: cleanTopic('evening', s.topic),
 		question_answer: str(s.question_answer, 600),
 		anchor_worked: s.anchor_worked === true ? true : s.anchor_worked === false ? false : null,
 		anchor_next: str(s.anchor_next, 300),

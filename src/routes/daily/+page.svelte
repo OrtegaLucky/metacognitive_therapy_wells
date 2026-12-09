@@ -295,7 +295,7 @@
 				<input type="hidden" name="kind" value={data.kind} />
 				<input type="hidden" name="speaker" value={voiceName} />
 				<input type="hidden" name="text" value="" />
-				<button type="submit" class="big" style="margin-top: 20px"><Icon name="player-play" size={20} />Начать · 5–10 минут</button>
+				<button type="submit" class="big" style="margin-top: 20px"><Icon name="player-play" size={20} />Начать · 8–12 минут</button>
 			</form>
 			{#if form?.error}<p class="error small">{form.error}</p>{/if}
 		</div>
@@ -324,7 +324,7 @@
 				<input type="hidden" name="kind" value={data.kind} />
 				<input type="hidden" name="speaker" value={voiceName} />
 				<input type="hidden" name="text" value="" />
-				<button type="submit" class="big"><Icon name="message-circle" size={22} />Поговорить · 3 мин</button>
+				<button type="submit" class="big"><Icon name="message-circle" size={22} />Поговорить · 5–7 мин</button>
 			</form>
 			{#if form?.error}<p class="error small">{form.error}</p>{/if}
 		</div>

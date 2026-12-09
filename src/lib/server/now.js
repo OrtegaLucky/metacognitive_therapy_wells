@@ -29,7 +29,7 @@ export function dayItems(n = getProfile().current_stage) {
 	const items = [];
 	const morning = getDaily('morning');
 	const evening = getDaily('evening');
-	items.push({ key: 'morning', icon: 'sunrise', label: 'Утро', time: firstTime(rules, 'morning') || '09:00', minutes: '5–10 мин', href: '/daily?kind=morning', done: !!morning?.saved_at, ring: true });
+	items.push({ key: 'morning', icon: 'sunrise', label: 'Утро', time: firstTime(rules, 'morning') || '09:00', minutes: '8–12 мин', href: '/daily?kind=morning', done: !!morning?.saved_at, ring: true });
 	if (enabled.includes('att'))
 		items.push({ key: 'att', icon: 'headphones', label: 'Упражнение', time: firstTime(rules, 'att') || '12:00', minutes: '12 мин', href: '/exercises', done: s.att, ring: true });
 	const exp = db.prepare('SELECT * FROM experiments WHERE completed_at IS NULL AND created_at >= ? ORDER BY created_at LIMIT 1').get(getProfile().started_at);
@@ -39,7 +39,7 @@ export function dayItems(n = getProfile().current_stage) {
 		items.push({ key: 'experiment', icon: 'flask', label: 'Эксперимент', note: 'начать', href: '/experiments', done: false, ring: false, sub: stageExp.map((k) => EXPERIMENT_KINDS[k]?.label ?? k).join(' или ') });
 	if (enabled.includes('worry_window'))
 		items.push({ key: 'worry', icon: 'moon', label: 'Время для беспокойства', time: firstTime(rules, 'worry_window') || '18:00', minutes: '15 мин', href: '/window', done: s.worryMinutes !== null, ring: true });
-	items.push({ key: 'evening', icon: 'notes', label: 'Итог дня', time: firstTime(rules, 'evening') || '21:00', minutes: '3 мин', href: '/daily?kind=evening', done: !!evening?.saved_at, ring: true });
+	items.push({ key: 'evening', icon: 'notes', label: 'Итог дня', time: firstTime(rules, 'evening') || '21:00', minutes: '5–7 мин', href: '/daily?kind=evening', done: !!evening?.saved_at, ring: true });
 	return items;
 }
 

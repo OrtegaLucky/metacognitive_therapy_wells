@@ -43,8 +43,8 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 
 /** Тексты напоминаний (HTML для Telegram). Ссылка — последней строкой, ведёт сразу на нужный экран. ctx: { triggersToday, question }. */
 export function reminderText(kind, origin, ctx = {}) {
-	if (kind === 'morning') return `Доброе утро! Утреннее дейли — 5–10 минут: самочувствие, тема дня по методу и вопрос на день.\n${origin}/daily?kind=morning`;
-	if (kind === 'evening') return `Итог дня — 3–5 минут: время для беспокойства, триггеры и что вы заметили по вопросу дня.\n${origin}/daily?kind=evening`;
+	if (kind === 'morning') return `Доброе утро! Утреннее дейли — 8–12 минут: самочувствие, понятие дня и вопрос на день.\n${origin}/daily?kind=morning`;
+	if (kind === 'evening') return `Итог дня — 5–7 минут: время для беспокойства, триггеры, вопрос дня и понятие дня.\n${origin}/daily?kind=evening`;
 	if (kind === 'trigger')
 		return (
 			`Был триггер? Скажите себе «подумаю об этом вечером» и отметьте.` +

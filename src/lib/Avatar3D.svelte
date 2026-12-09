@@ -8,6 +8,7 @@
 -->
 <script>
 	import { onMount } from 'svelte';
+	import { loadAvatar } from '$lib/avatar-cache.js';
 
 	let { level = 0, shapes = null, mode = 'idle', src = '/api/avatar', onfail = () => {} } = $props();
 
@@ -25,6 +26,7 @@
 			const THREE = await import('three');
 			const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
 			const { RoomEnvironment } = await import('three/examples/jsm/environments/RoomEnvironment.js');
+			const { clone } = await import('three/examples/jsm/utils/SkeletonUtils.js');
 			if (!alive) return;
 
 			const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -40,9 +42,10 @@
 			key.position.set(0.6, 1.6, 1.4);
 			scene.add(key);
 
-			const gltf = await new GLTFLoader().loadAsync(src, (e) => e.total && (progress = Math.round((e.loaded / e.total) * 100)));
+			// Файл — из хранилища телефона, модель — из памяти (avatar-cache.js); у каждого показа своя копия
+			const gltf = await loadAvatar(src, GLTFLoader, (p) => (progress = p));
 			if (!alive) return;
-			const model = gltf.scene;
+			const model = clone(gltf.scene);
 			scene.add(model);
 			model.updateMatrixWorld(true);
 

@@ -1,8 +1,47 @@
 <script>
+	import { onMount } from 'svelte';
 	import { fmtDate } from '$lib/labels.js';
 	import { SPEECH_RATES, speechSettings, setSpeechRate, fmtRate } from '$lib/speech.svelte.js';
 
 	let { data, form } = $props();
+
+	const VOICES = [
+		['xenia', 'Ксения'],
+		['baya', 'Бая'],
+		['kseniya', 'Ксения 2'],
+		['aidar', 'Айдар'],
+		['eugene', 'Евгений']
+	];
+	let speaker = $state('xenia');
+	let model = $state(data.defaultModel);
+
+	onMount(() => {
+		try {
+			speaker = localStorage.getItem('talk.speaker') || 'xenia';
+			const m = localStorage.getItem('talk.model');
+			if (m && data.models?.some((x) => x.id === m && x.available)) model = m;
+		} catch {
+			/* без запоминания */
+		}
+	});
+
+	function setSpeaker(id) {
+		speaker = id;
+		try {
+			localStorage.setItem('talk.speaker', id);
+		} catch {
+			/* без запоминания */
+		}
+	}
+
+	function setModel(id) {
+		model = id;
+		try {
+			localStorage.setItem('talk.model', id);
+		} catch {
+			/* без запоминания */
+		}
+	}
 </script>
 
 <h1>Настройки</h1>
@@ -77,13 +116,27 @@
 </a>
 
 <div class="card" id="speed">
-	<h2 style="margin-top: 0">Скорость речи</h2>
-	<p class="small muted">Насколько быстро говорит аватар. Можно менять и прямо во время разговора кнопкой рядом с лицом.</p>
+	<h2 style="margin-top: 0">Голос и собеседник</h2>
+	<p class="small muted" style="margin-top: 0">Скорость речи (можно менять и прямо во время разговора рядом с лицом):</p>
 	<div class="rates">
 		{#each SPEECH_RATES as r}
 			<button type="button" class="rate-btn" class:on={speechSettings.rate === r} onclick={() => setSpeechRate(r)}>{fmtRate(r)}</button>
 		{/each}
 	</div>
+	<p class="small muted" style="margin: 14px 0 6px">Голос аватара:</p>
+	<div class="rates">
+		{#each VOICES as [id, label]}
+			<button type="button" class="rate-btn" class:on={speaker === id} onclick={() => setSpeaker(id)}>{label}</button>
+		{/each}
+	</div>
+	{#if data.models?.length}
+		<label for="llm-model" class="small muted" style="margin-top: 14px">Модель для разговоров</label>
+		<select id="llm-model" value={model} onchange={(e) => setModel(e.currentTarget.value)} style="width: auto">
+			{#each data.models as m}
+				<option value={m.id} disabled={!m.available}>{m.label}{m.available ? '' : ' — нет ключа'}</option>
+			{/each}
+		</select>
+	{/if}
 </div>
 
 <div class="card" id="stress">

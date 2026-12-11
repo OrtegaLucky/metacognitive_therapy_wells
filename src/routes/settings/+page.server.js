@@ -8,6 +8,7 @@ import { ACTIVITIES, describe } from '$lib/reminder-rules.js';
 import { loadRules } from '$lib/server/reminders.js';
 import { currentRun, listRuns, restartPractice } from '$lib/server/practice.js';
 import { parseStress, addStress, removeStress, listStress } from '$lib/server/stress.js';
+import { DEFAULT_MODEL, modelList } from '$lib/server/llm.js';
 
 export function load() {
 	const p = getProfile();
@@ -20,6 +21,8 @@ export function load() {
 			.filter((r) => r.enabled)
 			.map((r) => ({ label: ACTIVITIES[r.activity].label, summary: describe(r) })),
 		stress: listStress(),
+		models: modelList(),
+		defaultModel: DEFAULT_MODEL,
 		notes: getDb().prepare('SELECT id, created_at, path, text FROM friction_notes ORDER BY id DESC LIMIT 100').all(),
 		practice: { number: runs.length, started_at: run.started_at, days: daysSince(run.started_at) + 1, stage: p.current_stage, past: runs.length - 1 }
 	};

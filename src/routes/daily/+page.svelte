@@ -31,6 +31,7 @@
 	let busy = $state(false);
 	let typing = $state(false); // ввод текстом вместо голоса
 	let all = $state(false); // «Весь разговор»
+	let forceVoice = $state(false); // ответить словами вместо быстрых кнопок
 	let formEl = $state();
 
 	// Голос и рот
@@ -206,6 +207,7 @@
 			thinkStep = 0;
 		} else thinkStep = thinkStages.findIndex((x) => x.label !== 'Распознаю речь');
 		text = '';
+		forceVoice = false;
 		stopVoice();
 		if (voiceOn) voice.unlock(); // прямо в нажатии — иначе iPhone не даст звук
 		return async ({ update, result }) => {
@@ -344,6 +346,17 @@
 				<div class="msg" class:u={m.role === 'user'}><div class="who">{m.role === 'user' ? 'Вы' : 'Собеседник'}</div>{m.content}</div>
 			{/each}
 			{#if pending && pending !== '…'}<div class="msg u"><div class="who">Вы</div>{pending}</div>{/if}
+			<form
+				method="POST"
+				action="?/restart"
+				use:enhance
+				class="restart"
+				onsubmit={(e) => confirm(isMorning ? 'Начать утро заново? Этот разговор удалится.' : 'Начать итог дня заново? Разговор удалится, записи останутся.') || e.preventDefault()}
+			>
+				<input type="hidden" name="kind" value={data.kind} />
+				<input type="hidden" name="speaker" value={voiceName} />
+				<button type="submit" class="link small">начать заново</button>
+			</form>
 		</div>
 	{:else if showMine}
 		<div class="mine appear-one">
@@ -353,63 +366,66 @@
 		</div>
 	{:else if lastAssistant}
 		<div class="subwrap">
-			<Subtitles text={speaking ? subText : lastAssistant.content} pos={speaking ? subPos : -1} lines={speaking ? 3 : 6} />
+			<Subtitles text={speaking ? subText : lastAssistant.content} pos={speaking ? subPos : -1} lines={speaking ? 5 : 6} />
 			{#if thinkStep >= 0}<Thinking stages={thinkStages} step={thinkStep} />{/if}
 		</div>
 	{:else if thinkStep >= 0}
 		<div class="subwrap"><Thinking stages={thinkStages} step={thinkStep} /></div>
 	{/if}
 
-	{#if quickForm && !busy && thinkStep < 0 && micMode === 'idle'}
-		{#key messages.length}<QuickAnswer form={quickForm} hidden={{ model, kind: data.kind, speaker: voiceName }} submit={sending} />{/key}
-	{/if}
-
 	{#if form?.error}<p class="error small">{form.error}</p>{/if}
 	{#if micError}<p class="error small">{micError}</p>{/if}
 	{#if voiceError}<p class="error small">{voiceError}</p>{/if}
 
-	<form method="POST" action="?/say" use:enhance={sending} bind:this={formEl} class="controls">
-		<input type="hidden" name="model" value={model} />
-		<input type="hidden" name="kind" value={data.kind} />
-		<input type="hidden" name="speaker" value={voiceName} />
-		{#if typing}
-			<textarea name="text" data-novoice="1" bind:value={text} rows="2" placeholder="Ваш ответ" disabled={busy}></textarea>
-			<button type="submit" class="big" disabled={busy || !text.trim()} style="margin-top: 10px">Ответить</button>
-		{:else}
-			<input type="hidden" name="text" value={text} />
-		{/if}
-		<div class="hint muted">
-			{#if micMode === 'rec'}<span class="wave"><i></i><i></i><i></i><i></i></span> Слушаю… {micSec} с — нажмите, когда закончите
-			{:else if busy || thinkStep >= 0}&nbsp;
-			{:else if speaking}Говорит…
-			{:else if !typing}Нажмите и ответьте голосом{:else}&nbsp;{/if}
-		</div>
-		<div class="ctl">
-			<button type="button" class="side" aria-label={speaking ? 'Остановить голос' : 'Повторить голосом'} onclick={() => (speaking ? stopVoice() : replay())} disabled={busy}>
-				<Icon name={speaking ? 'player-pause' : 'refresh'} size={24} />
-			</button>
-			<button type="button" class="mic" class:rec={micMode === 'rec'} aria-label={micMode === 'rec' ? 'Готово — отправить' : 'Ответить голосом'} onclick={toggleMic} disabled={busy || micMode === 'starting' || micMode === 'busy'}>
-				<Icon name={micMode === 'rec' ? 'player-stop' : 'microphone'} size={34} />
-			</button>
-			<button type="button" class="side" class:onk={typing} aria-label="Написать текстом" onclick={() => (typing = !typing)}><Icon name="keyboard" size={24} /></button>
-		</div>
+	{#if quickForm && !busy && thinkStep < 0 && micMode === 'idle' && !forceVoice}
+		{#key messages.length}<QuickAnswer form={quickForm} hidden={{ model, kind: data.kind, speaker: voiceName }} submit={sending} />{/key}
 		<div class="more small">
-			<button type="button" class="link" onclick={toggleVoice}>{voiceOn ? 'без звука' : 'со звуком'}</button>
-			{#if userTurns >= 2}· <button type="submit" name="finish" value="1" class="link" disabled={busy}>подвести итог</button>{/if}
+			<button type="button" class="link" onclick={() => (forceVoice = true)}>ответить своими словами</button>
+			{#if userTurns >= 2}
+				· <form method="POST" action="?/say" use:enhance={sending} style="display: inline">
+					<input type="hidden" name="model" value={model} />
+					<input type="hidden" name="kind" value={data.kind} />
+					<input type="hidden" name="speaker" value={voiceName} />
+					<button type="submit" name="finish" value="1" class="link" disabled={busy}>подвести итог</button>
+				</form>
+			{/if}
 		</div>
-	</form>
-
-	<form
-		method="POST"
-		action="?/restart"
-		use:enhance
-		class="restart"
-		onsubmit={(e) => confirm(isMorning ? 'Начать утро заново? Этот разговор удалится.' : 'Начать итог дня заново? Разговор удалится, записи останутся.') || e.preventDefault()}
-	>
-		<input type="hidden" name="kind" value={data.kind} />
-		<input type="hidden" name="speaker" value={voiceName} />
-		<button type="submit" class="link small">начать заново</button>
-	</form>
+	{:else}
+		<form method="POST" action="?/say" use:enhance={sending} bind:this={formEl} class="controls">
+			<input type="hidden" name="model" value={model} />
+			<input type="hidden" name="kind" value={data.kind} />
+			<input type="hidden" name="speaker" value={voiceName} />
+			{#if typing}
+				<textarea name="text" data-novoice="1" bind:value={text} rows="2" placeholder="Ваш ответ" disabled={busy}></textarea>
+				<div class="row" style="margin-top: 10px">
+					<button type="button" class="secondary" onclick={() => (typing = false)}>Голосом</button>
+					<button type="submit" class="big" style="flex: 1" disabled={busy || !text.trim()}>Ответить</button>
+				</div>
+			{:else}
+				<input type="hidden" name="text" value={text} />
+				<div class="hint muted">
+					{#if micMode === 'rec'}<span class="wave"><i></i><i></i><i></i><i></i></span> Слушаю… {micSec} с — нажмите, когда закончите
+					{:else if busy || thinkStep >= 0}&nbsp;
+					{:else if speaking}Говорит…
+					{:else}Нажмите и ответьте голосом{/if}
+				</div>
+				<div class="ctl">
+					<button type="button" class="side" aria-label={speaking ? 'Остановить голос' : 'Повторить голосом'} onclick={() => (speaking ? stopVoice() : replay())} disabled={busy}>
+						<Icon name={speaking ? 'player-pause' : 'refresh'} size={24} />
+					</button>
+					<button type="button" class="mic" class:rec={micMode === 'rec'} aria-label={micMode === 'rec' ? 'Готово — отправить' : 'Ответить голосом'} onclick={toggleMic} disabled={busy || micMode === 'starting' || micMode === 'busy'}>
+						<Icon name={micMode === 'rec' ? 'player-stop' : 'microphone'} size={34} />
+					</button>
+					<button type="button" class="side" aria-label="Написать текстом" onclick={() => (typing = true)}><Icon name="keyboard" size={24} /></button>
+				</div>
+			{/if}
+			<div class="more small">
+				{#if quickForm}<button type="button" class="link" onclick={() => (forceVoice = false)}>к вариантам</button> · {/if}
+				<button type="button" class="link" onclick={toggleVoice}>{voiceOn ? 'без звука' : 'со звуком'}</button>
+				{#if userTurns >= 2} · <button type="submit" name="finish" value="1" class="link" disabled={busy}>подвести итог</button>{/if}
+			</div>
+		</form>
+	{/if}
 	{/if}
 {/if}
 

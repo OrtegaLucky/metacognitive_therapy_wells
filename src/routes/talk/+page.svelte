@@ -1,405 +1,485 @@
 <script>
-	import { onMount, tick } from 'svelte';
+	// Разговор о схеме беспокойства (этап 1) в фокусном формате сценария (как /daily):
+	// 3D/2D лицо, субтитры, полоса обдумывания, большой микрофон, чистый экран проверки черновика.
+	import { onMount } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
-	import Avatar from '$lib/Avatar.svelte';
-	import SpeedControl from '$lib/SpeedControl.svelte';
-	import { micSession } from '$lib/audio.js';
-	import { createVoice } from '$lib/speak.js';
+	import { createVoice, readSpeaker } from '$lib/speak.js';
+	import { startRecording, transcribe } from '$lib/recorder.js';
 	import { BELIEF_TYPES, COPING } from '$lib/labels.js';
+	import Face from '$lib/Face.svelte';
+	import Subtitles from '$lib/Subtitles.svelte';
+	import SpeedControl from '$lib/SpeedControl.svelte';
+	import Thinking from '$lib/Thinking.svelte';
+	import Icon from '$lib/Icon.svelte';
 
 	let { data, form } = $props();
 
 	const FINISH_TEXT = 'Давайте подведём итог.';
-	const VOICES = { xenia: 'Ксения', baya: 'Бая', kseniya: 'Ксения 2', aidar: 'Айдар', eugene: 'Евгений' };
 
 	let model = $state(data.defaultModel);
-	let voiceOn = $state(false);
-	let voice = $state('xenia');
+	let voiceName = $state('xenia');
+	let voiceOn = $state(true);
 	let text = $state('');
-	let pending = $state(null); // текст, который сейчас отправляется
+	let pending = $state(null);
 	let busy = $state(false);
+	let typing = $state(false);
+	let all = $state(false);
+	let backToTalk = $state(false);
 	let error = $state('');
-	let mode = $state('idle');
 	let level = $state(0);
-	let chatEl;
+	let shapes = $state(null);
+	let speaking = $state(false);
+	let subText = $state('');
+	let subPos = $state(-1);
+	let chunkBase = 0;
+	let chunkStart = 0;
+	let chunkDur = 0;
+	let chunkLen = 0;
+	let raf = 0;
+	let thinkStages = $state([]);
+	let thinkStep = $state(-1);
 
-	// Голос ответа: растущие куски по цепочке (docs/voice), лицо — свой Avatar на экране
-	const tts = createVoice({
+	const voice = createVoice({
 		show: false,
-		onLevel: (v) => (level = level * 0.4 + v * 0.6),
-		onStart: () => (mode = 'speaking')
+		onLevel: (v, sh) => {
+			level = level * 0.4 + v * 0.6;
+			shapes = sh;
+		},
+		onStart: (t, ms, part) => {
+			thinkStep = -1;
+			chunkBase = part?.offset ?? 0;
+			chunkStart = performance.now() - (part?.skipMs ?? 0);
+			chunkDur = ms;
+			chunkLen = t.length;
+		}
 	});
 
 	const messages = $derived(data.conv?.messages ?? []);
 	const draft = $derived(data.conv?.draft ?? null);
 	const userTurns = $derived(messages.filter((m) => m.role === 'user').length);
+	const lastAssistant = $derived(messages.findLast((m) => m.role === 'assistant'));
+	const started = $derived(messages.length > 0 || busy);
+	const showDraft = $derived(!!draft && !backToTalk && !busy);
+	const faceMode = $derived(speaking ? 'speaking' : busy || thinkStep >= 0 ? 'thinking' : micMode === 'rec' ? 'listening' : 'idle');
+	const showMine = $derived(pending !== null);
+	const stepNames = ['Начало', 'Разговор', 'Черновик'];
+	const stepNow = $derived(showDraft || form?.saved ? 2 : started ? 1 : 0);
 
-	const store = {
-		get(k) {
-			try {
-				return localStorage.getItem('talk.' + k);
-			} catch {
-				return null;
-			}
-		},
-		set(k, v) {
-			try {
-				localStorage.setItem('talk.' + k, String(v));
-			} catch {
-				/* приватный режим — просто не запоминаем */
-			}
+	function tickSubs() {
+		if (chunkDur) subPos = chunkBase + Math.round(Math.min(1, (performance.now() - chunkStart) / chunkDur) * chunkLen);
+		raf = requestAnimationFrame(tickSubs);
+	}
+
+	async function speak(said) {
+		subText = said.replace(/\s+/g, ' ').trim();
+		subPos = 0;
+		speaking = true;
+		cancelAnimationFrame(raf);
+		tickSubs();
+		try {
+			chunkDur = 0;
+			await voice.speakAll(said, readSpeaker());
+		} catch (e) {
+			error = 'Ответ не озвучен: ' + (e?.message ?? e);
+		} finally {
+			cancelAnimationFrame(raf);
+			speaking = false;
+			subPos = -1;
+			level = 0;
+			shapes = null;
+			thinkStep = -1;
 		}
-	};
-
-	onMount(() => {
-		const m = store.get('model');
-		if (m && data.models.some((x) => x.id === m && x.available)) model = m;
-		voiceOn = store.get('voice') === '1';
-		voice = store.get('speaker') ?? 'xenia';
-		autoSend = store.get('autosend') !== '0';
-		scrollDown();
-	});
-
-	async function scrollDown() {
-		await tick();
-		chatEl?.scrollTo({ top: chatEl.scrollHeight, behavior: 'smooth' });
 	}
 
-	// ---- Голосовой ввод: запись по нажатию, распознавание на своём сервере (SPEC 12.3)
-	let recording = $state(false);
-	let recSec = $state(0);
-	let sttBusy = $state(false);
-	let micStarting = $state(false);
-	let recError = $state('');
-	let autoSend = $state(true);
-	let rec, recStream, recTimer;
-	const MAX_REC_SEC = 120;
-
-	function pickMime() {
-		for (const t of ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'])
-			if (window.MediaRecorder?.isTypeSupported?.(t)) return t;
-		return '';
+	function stopVoice() {
+		voice.stop();
+		speaking = false;
+		cancelAnimationFrame(raf);
+		subPos = -1;
+		level = 0;
+		shapes = null;
 	}
 
-	async function startRec() {
-		error = '';
-		recError = '';
+	function replay() {
+		if (!lastAssistant) return;
+		voice.stop();
+		voice.unlock();
+		speak(lastAssistant.content);
+	}
+
+	function toggleVoice() {
+		voiceOn = !voiceOn;
+		try {
+			localStorage.setItem('talk.voice', voiceOn ? '1' : '0');
+		} catch {
+			/* без запоминания */
+		}
+		if (!voiceOn) stopVoice();
+	}
+
+	const stagesFor = (voiceIn) => [
+		...(voiceIn ? [{ label: 'Распознаю речь', until: 0.3 }] : []),
+		{ label: 'Думаю над ответом', until: voiceOn ? 0.78 : 1 },
+		...(voiceOn ? [{ label: 'Готовлю голос', until: 1 }] : [])
+	];
+
+	// Микрофон через общий recorder.js
+	let rec = null;
+	let micMode = $state('idle');
+	let micSec = $state(0);
+	let micError = $state('');
+	let micTimer;
+
+	async function toggleMic() {
+		micError = '';
+		if (micMode === 'rec') return stopMic();
+		if (micMode !== 'idle' || busy) return;
 		stopVoice();
-		if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-			recError = 'Этот браузер не умеет записывать звук. Напишите ответ текстом.';
-			return;
-		}
-		micStarting = true;
+		if (voiceOn) voice.unlock();
+		micMode = 'starting';
 		try {
-			micSession();
-			const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('микрофон не ответил за 15 секунд')), 15000));
-			recStream = await Promise.race([
-				navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }),
-				timeout
-			]);
-			const mime = pickMime();
-			const parts = [];
-			try {
-				rec = new MediaRecorder(recStream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
-			} catch {
-				rec = new MediaRecorder(recStream); // формат по выбору браузера
-			}
-			rec.ondataavailable = (ev) => ev.data.size && parts.push(ev.data);
-			rec.onstop = () => recognize(new Blob(parts, { type: rec.mimeType || mime || 'audio/mp4' }));
-			rec.start(1000);
+			rec = await startRecording();
 		} catch (e) {
-			recStream?.getTracks().forEach((t) => t.stop());
-			recError =
-				e?.name === 'NotAllowedError'
-					? 'Нет доступа к микрофону. iPhone: Настройки → Safari → Микрофон → «Спросить» или «Разрешить», затем обновите страницу.'
-					: 'Микрофон не включился: ' + (e?.message || e?.name || e);
+			micError = 'Не записалось: ' + e.message;
+			micMode = 'idle';
 			return;
-		} finally {
-			micStarting = false;
 		}
-		recording = true;
-		recSec = 0;
-		recTimer = setInterval(() => {
-			recSec += 1;
-			if (recSec >= MAX_REC_SEC) stopRec();
-		}, 1000);
+		micMode = 'rec';
+		micSec = 0;
+		micTimer = setInterval(() => ++micSec >= 180 && stopMic(), 1000);
 	}
 
-	let pendingAudio = null;
-	function stopRec() {
-		if (!recording) return;
-		clearInterval(recTimer);
-		recording = false;
-		recStream?.getTracks().forEach((t) => t.stop()); // микрофон выключается сразу
-		// Нажатие «Готово» — жест пользователя: тут же будим звук для озвучки ответа (iPhone)
-		if (voiceOn) tts.unlock();
-		pendingAudio = voiceOn ? true : null;
-		rec?.stop();
-	}
-
-	async function recognize(blob) {
-		sttBusy = true;
+	async function stopMic() {
+		clearInterval(micTimer);
+		micMode = 'busy';
+		pending = '…';
+		thinkStages = stagesFor(true);
+		thinkStep = 0;
 		try {
-			const res = await fetch('/api/stt', { method: 'POST', headers: { 'content-type': blob.type.split(';')[0] }, body: blob });
-			const out = await res.json().catch(() => ({}));
-			if (!res.ok) throw new Error(out.error ?? `ошибка ${res.status}`);
-			const said = (out.text ?? '').trim();
+			const said = await transcribe(await rec.stop());
 			if (!said) {
-				recError = 'Не расслышал. Попробуйте ещё раз, чуть ближе к микрофону.';
-				return;
-			}
-			if (autoSend) {
-				sttBusy = false;
-				await send(said, pendingAudio);
+				micError = 'Не расслышал — попробуйте ещё раз.';
+				pending = null;
+				thinkStep = -1;
 			} else {
-				text = text.trim() ? text.trim() + ' ' + said : said;
+				await send(said, true);
 			}
 		} catch (e) {
-			recError = 'Не получилось распознать речь: ' + (e?.message ?? e);
+			micError = 'Не получилось распознать: ' + e.message;
+			pending = null;
+			thinkStep = -1;
 		} finally {
-			sttBusy = false;
-			pendingAudio = null;
+			rec = null;
+			micMode = 'idle';
 		}
 	}
 
-	const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-
-	async function send(msg, unlocked = null) {
+	async function send(msg, alreadyUnlocked = false) {
 		if (busy) return;
 		error = '';
-		// Звук включаем прямо по нажатию, до любых ожиданий — иначе iPhone его не даст
-		if (!unlocked && voiceOn) tts.unlock();
-		const audio = unlocked ?? (voiceOn ? true : null);
+		stopVoice();
+		if (!alreadyUnlocked && voiceOn) voice.unlock();
 		busy = true;
-		pending = msg || null;
-		mode = 'thinking';
-		scrollDown();
+		backToTalk = false;
+		if (msg) pending = msg;
+		if (thinkStep < 0) {
+			thinkStages = stagesFor(false);
+			thinkStep = 0;
+		} else thinkStep = thinkStages.findIndex((x) => x.label !== 'Распознаю речь');
 		try {
 			const res = await fetch('/api/talk', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ text: msg, model, speaker: voice })
+				body: JSON.stringify({ text: msg, model, speaker: voiceName })
 			});
 			const out = await res.json().catch(() => ({}));
 			if (!res.ok) {
 				error = out.error ?? `Ошибка ${res.status}`;
-				mode = 'idle';
+				thinkStep = -1;
 				return;
 			}
 			if (msg === text) text = '';
+			if (voiceOn && out.reply && !out.draft) {
+				thinkStep = thinkStages.length - 1;
+				speak(out.reply);
+			} else thinkStep = -1;
 			await invalidateAll();
-			scrollDown();
-			if (audio) await say(out.reply);
-			else mode = 'idle';
 		} catch (e) {
 			error = 'Нет связи с сервером: ' + (e?.message ?? e);
-			mode = 'idle';
+			thinkStep = -1;
 		} finally {
 			busy = false;
 			pending = null;
 		}
 	}
 
-	function stopVoice() {
-		tts.stop();
-		level = 0;
-		mode = 'idle';
-	}
-
-	async function say(reply) {
+	onMount(() => {
+		voiceName = readSpeaker();
 		try {
-			await tts.speakAll(reply, voice); // весь ответ, без обрезки
-		} catch (e) {
-			error = 'Ответ не озвучен: ' + (e?.message ?? e);
-		} finally {
-			level = 0;
-			mode = 'idle';
+			const m = localStorage.getItem('talk.model');
+			if (m && data.models.some((x) => x.id === m && x.available)) model = m;
+			voiceOn = localStorage.getItem('talk.voice') !== '0';
+		} catch {
+			/* без запоминания */
 		}
-	}
-
-	function onKey(e) {
-		if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text.trim()) send(text.trim());
-	}
-
-	const sec = (ms) => (ms / 1000).toFixed(1).replace('.', ',');
+		return () => {
+			voice.stop();
+			clearInterval(micTimer);
+			cancelAnimationFrame(raf);
+			rec?.stop();
+		};
+	});
 </script>
 
-<h1>Разговор о схеме</h1>
-<p class="lead">
-	Модель задаёт вопросы по одному и в конце предлагает черновик схемы и убеждений — вы проверяете и сохраняете.
-</p>
-
-<div class="card row small">
-	<label class="inline" for="model">Модель</label>
-	<select id="model" bind:value={model} onchange={() => store.set('model', model)} style="width: auto">
-		{#each data.models as m}
-			<option value={m.id} disabled={!m.available}>{m.label}{m.available ? '' : ' — нет ключа'}</option>
-		{/each}
-	</select>
-	<label class="inline" style="display: flex; gap: 6px">
-		<input type="checkbox" bind:checked={voiceOn} onchange={() => store.set('voice', voiceOn ? '1' : '0')} />
-		Озвучивать ответы
-	</label>
-	{#if voiceOn}
-		<select bind:value={voice} onchange={() => store.set('speaker', voice)} style="width: auto">
-			{#each Object.entries(VOICES) as [id, label]}<option value={id}>{label}</option>{/each}
-		</select>
-	{/if}
+<div class="scn-top">
+	<a href="/path" class="x" aria-label="Выйти"><Icon name="x" size={24} /></a>
+	<div class="steps">{#each stepNames as _, i}<span class:on={i <= stepNow}></span>{/each}</div>
+	<span class="t">{stepNames[stepNow]}</span>
 </div>
-
-{#if voiceOn}
-	<div class="avatar">
-		<Avatar {level} {mode} />
-		<SpeedControl />
-		{#if mode === 'speaking'}<button type="button" class="secondary" onclick={stopVoice}>Стоп</button>{/if}
-	</div>
-{/if}
 
 {#if form?.saved}
-	<p class="done card">
-		Сохранено: схема обновлена, добавлено убеждений — {form.beliefs}. Посмотреть: <a href="/formulation">Схема</a>,
-		<a href="/beliefs">Убеждения</a>.
-	</p>
-{/if}
-
-<div class="chat" bind:this={chatEl}>
-	{#each messages as m (m.id)}
-		<div class="msg {m.role}">
-			<div class="bubble">{m.content}</div>
-			{#if m.role === 'assistant'}<div class="meta">{m.modelLabel} · {sec(m.ms)} с</div>{/if}
-		</div>
-	{/each}
-	{#if pending}<div class="msg user"><div class="bubble">{pending}</div></div>{/if}
-	{#if busy}<div class="msg assistant"><div class="bubble muted">думает…</div></div>{/if}
-</div>
-
-{#if !messages.length && !busy}
-	<p><button type="button" class="big" onclick={() => send('')}>Начать разговор</button></p>
-	{#if data.hasFormulation}
-		<p class="muted small">Схема уже заполнена. Новый разговор её не сотрёт: при сохранении заменятся только поля, которые есть в черновике.</p>
-	{/if}
-{:else}
-	<div class="card">
-		{#if recording}
-			<button type="button" class="big rec" onclick={stopRec}>■ Готово · {mmss(recSec)}</button>
-			<p class="small muted" style="text-align: center">Говорите. Нажмите «Готово», когда закончите.</p>
-		{:else}
-			<button type="button" class="big" disabled={busy || sttBusy || micStarting} onclick={startRec}>
-				{micStarting ? 'Включаю микрофон…' : sttBusy ? 'Распознаю…' : '🎤 Сказать голосом'}
-			</button>
-			{#if recError}<p class="error small">{recError}</p>{/if}
-			<label class="inline small" style="display: flex; gap: 6px; margin-top: 6px">
-				<input type="checkbox" bind:checked={autoSend} onchange={() => store.set('autosend', autoSend ? '1' : '0')} />
-				Отправлять сказанное сразу (иначе — в поле ниже, чтобы поправить)
-			</label>
-		{/if}
-		<label for="text" class="small muted">Или напишите (Ctrl+Enter — отправить)</label>
-		<textarea id="text" data-novoice="1" bind:value={text} onkeydown={onKey} maxlength="4000" disabled={busy || recording}></textarea>
-		<div class="row" style="margin-top: 8px">
-			<button type="button" style="flex: 1" disabled={busy || recording || !text.trim()} onclick={() => send(text.trim())}>Отправить</button>
-			{#if userTurns >= 3 && !draft}
-				<button type="button" class="secondary" disabled={busy} onclick={() => send(FINISH_TEXT)}>Подвести итог</button>
-			{/if}
-		</div>
+	<div class="appear">
+		<div class="scn-title">Схема сохранена</div>
+		<p class="done card">
+			Схема обновлена, добавлено убеждений — {form.beliefs}.
+		</p>
+		<a href="/formulation" class="btn big">Посмотреть схему</a>
+		<a href="/beliefs" class="btn big secondary" style="margin-top: 10px">К убеждениям</a>
 	</div>
-{/if}
+{:else if showDraft}
+	<!-- Чистый режим проверки черновика без чата и микрофона -->
+	<div class="appear">
+		<div class="row-sp" style="margin-bottom: 10px">
+			<div class="scn-title" style="margin: 0">Черновик схемы</div>
+			<button type="button" class="link small" onclick={() => (backToTalk = true)}>← К разговору</button>
+		</div>
+		<p class="small muted" style="margin-top: 0">Проверьте и поправьте своими словами перед сохранением.</p>
 
-{#if error}<p class="error">{error}</p>{/if}
+		<form method="POST" action="?/save" class="card">
+			<label for="d1">Что запускает беспокойство</label>
+			<textarea id="d1" name="trigger_examples">{draft.formulation.trigger_examples}</textarea>
+			<label for="d2">Как оно разворачивается</label>
+			<textarea id="d2" name="worry_chain">{draft.formulation.worry_chain}</textarea>
+			<label for="d3">Что пугает в самом беспокойстве</label>
+			<textarea id="d3" name="type2_worry">{draft.formulation.type2_worry}</textarea>
 
-{#if draft}
-	<form method="POST" action="?/save" class="card">
-		<h2>Черновик — проверьте и поправьте</h2>
-		<label for="d1">Что запускает беспокойство</label>
-		<textarea id="d1" name="trigger_examples">{draft.formulation.trigger_examples}</textarea>
-		<label for="d2">Как оно разворачивается</label>
-		<textarea id="d2" name="worry_chain">{draft.formulation.worry_chain}</textarea>
-		<label for="d3">Что пугает в самом беспокойстве</label>
-		<textarea id="d3" name="type2_worry">{draft.formulation.type2_worry}</textarea>
-
-		<p><b>Что делаете, чтобы справиться</b></p>
-		{#each COPING as c}
-			<label class="inline" style="display: flex">
-				<input type="checkbox" name="coping" value={c.id} checked={draft.formulation.coping.checked.includes(c.id)} />
-				{c.label}
-			</label>
-		{/each}
-		<label for="d4">Другое</label>
-		<textarea id="d4" name="coping_other" style="min-height: 60px">{draft.formulation.coping.other}</textarea>
-
-		<h2>Убеждения</h2>
-		{#if !draft.beliefs.length}<p class="muted small">Модель не выделила убеждений. Их можно добавить на экране «Убеждения».</p>{/if}
-		<input type="hidden" name="belief_count" value={draft.beliefs.length} />
-		{#each draft.beliefs as b, i}
-			<div class="belief">
+			<p><b>Что делаете, чтобы справиться</b></p>
+			{#each COPING as c}
 				<label class="inline" style="display: flex">
-					<input type="checkbox" name="b{i}_use" value="1" checked /> сохранить
+					<input type="checkbox" name="coping" value={c.id} checked={draft.formulation.coping.checked.includes(c.id)} />
+					{c.label}
 				</label>
-				<select name="b{i}_type">
-					{#each BELIEF_TYPES as t}<option value={t.id} selected={t.id === b.type}>{t.label}</option>{/each}
-				</select>
-				<textarea name="b{i}_text" style="min-height: 60px">{b.text}</textarea>
-				<label class="inline small">
-					Верю на <input type="number" name="b{i}_percent" min="0" max="100" value={b.percent ?? ''} style="width: 80px" /> %
-				</label>
+			{/each}
+			<label for="d4">Другое</label>
+			<textarea id="d4" name="coping_other" style="min-height: 60px">{draft.formulation.coping.other}</textarea>
+
+			<h2>Убеждения</h2>
+			{#if !draft.beliefs.length}<p class="muted small">Модель не выделила убеждений. Их можно добавить на экране «Убеждения».</p>{/if}
+			<input type="hidden" name="belief_count" value={draft.beliefs.length} />
+			{#each draft.beliefs as b, i}
+				<div class="belief">
+					<label class="inline" style="display: flex">
+						<input type="checkbox" name="b{i}_use" value="1" checked /> сохранить
+					</label>
+					<select name="b{i}_type">
+						{#each BELIEF_TYPES as t}<option value={t.id} selected={t.id === b.type}>{t.label}</option>{/each}
+					</select>
+					<textarea name="b{i}_text" style="min-height: 60px">{b.text}</textarea>
+					<label class="inline small">
+						Верю на <input type="number" name="b{i}_percent" min="0" max="100" value={b.percent ?? ''} style="width: 80px" /> %
+					</label>
+				</div>
+			{/each}
+
+			{#if form?.error}<p class="error">{form.error}</p>{/if}
+			<p style="margin-bottom: 0"><button type="submit" class="big">Сохранить в схему и убеждения</button></p>
+		</form>
+	</div>
+{:else}
+	<!-- Старт и активный разговор с одним общим 3D/2D лицом -->
+	{#if !started}
+		<div class="appear">
+			<div class="scn-title">Разговор о схеме</div>
+			<p class="muted" style="margin: 0 0 14px">
+				Вопросы по одному — и в конце черновик вашей схемы беспокойства и убеждений.
+			</p>
+		</div>
+	{/if}
+
+	<Face avatar3d={data.avatar3d} {level} {shapes} mode={started ? faceMode : 'idle'} height={started && all ? 120 : 280} />
+
+	{#if !started}
+		<button type="button" class="big" style="margin-top: 18px" onclick={() => send('')}>
+			<Icon name="player-play" size={20} />Начать разговор
+		</button>
+		{#if data.hasFormulation}
+			<p class="muted small" style="margin-top: 10px">Схема уже заполнена: при сохранении обновятся только поля из нового черновика.</p>
+		{/if}
+		{#if error}<p class="error small">{error}</p>{/if}
+	{:else}
+		<div class="allrow">
+			<SpeedControl />
+			<div style="display: flex; gap: 8px; align-items: center">
+				{#if draft}<button type="button" class="chip" onclick={() => (backToTalk = false)}>К черновику</button>{/if}
+				<button type="button" class="chip" onclick={() => (all = !all)}><Icon name="message-2" size={18} />{all ? 'Свернуть' : 'Весь разговор'}</button>
 			</div>
-		{/each}
+		</div>
 
-		<p><button type="submit" class="big">Сохранить в схему и убеждения</button></p>
-		{#if form?.error}<p class="error">{form.error}</p>{/if}
-		<p class="muted small">Можно продолжить разговор выше — если модель снова подведёт итог, черновик обновится.</p>
-	</form>
-{/if}
+		{#if all}
+			<div class="transcript appear-one">
+				{#each messages as m (m.id)}
+					<div class="msg" class:u={m.role === 'user'}><div class="who">{m.role === 'user' ? 'Вы' : 'Собеседник'}</div>{m.content}</div>
+				{/each}
+				{#if pending && pending !== '…'}<div class="msg u"><div class="who">Вы</div>{pending}</div>{/if}
+				<form method="POST" action="?/new" class="restart" onsubmit={(e) => confirm('Отложить этот разговор и начать новый? Он останется в базе.') || e.preventDefault()}>
+					<button type="submit" class="link small">Начать заново</button>
+				</form>
+			</div>
+		{:else if showMine}
+			<div class="mine appear-one">
+				<div class="who">Вы</div>
+				<div class="said">{pending === '…' ? '' : pending}</div>
+				{#if thinkStep >= 0}<Thinking stages={thinkStages} step={thinkStep} />{/if}
+			</div>
+		{:else if lastAssistant}
+			<div class="subwrap">
+				<Subtitles text={speaking ? subText : lastAssistant.content} pos={speaking ? subPos : -1} lines={speaking ? 5 : 6} />
+				{#if thinkStep >= 0}<Thinking stages={thinkStages} step={thinkStep} />{/if}
+			</div>
+		{:else if thinkStep >= 0}
+			<div class="subwrap"><Thinking stages={thinkStages} step={thinkStep} /></div>
+		{/if}
 
-{#if messages.length}
-	<form method="POST" action="?/new" onsubmit={(e) => confirm('Отложить этот разговор и начать новый? Он останется в базе.') || e.preventDefault()}>
-		<button type="submit" class="link small">Начать заново</button>
-	</form>
+		{#if error}<p class="error small">{error}</p>{/if}
+		{#if micError}<p class="error small">{micError}</p>{/if}
+
+		<div class="controls">
+			{#if typing}
+				<textarea data-novoice="1" bind:value={text} rows="2" maxlength="4000" placeholder="Ваш ответ" disabled={busy}></textarea>
+				<div class="row" style="margin-top: 10px">
+					<button type="button" class="secondary" onclick={() => (typing = false)}>Голосом</button>
+					<button type="button" class="big" style="flex: 1" disabled={busy || !text.trim()} onclick={() => send(text.trim())}>Ответить</button>
+				</div>
+			{:else}
+				<div class="hint muted">
+					{#if micMode === 'rec'}<span class="wave"><i></i><i></i><i></i><i></i></span> Слушаю… {micSec} с — нажмите, когда закончите
+					{:else if busy || thinkStep >= 0}&nbsp;
+					{:else if speaking}Говорит…
+					{:else}Нажмите и ответьте голосом{/if}
+				</div>
+				<div class="ctl">
+					<button type="button" class="side" aria-label={speaking ? 'Остановить голос' : 'Повторить голосом'} onclick={() => (speaking ? stopVoice() : replay())} disabled={busy}>
+						<Icon name={speaking ? 'player-pause' : 'refresh'} size={24} />
+					</button>
+					<button type="button" class="mic" class:rec={micMode === 'rec'} aria-label={micMode === 'rec' ? 'Готово — отправить' : 'Ответить голосом'} onclick={toggleMic} disabled={busy || micMode === 'starting' || micMode === 'busy'}>
+						<Icon name={micMode === 'rec' ? 'player-stop' : 'microphone'} size={34} />
+					</button>
+					<button type="button" class="side" aria-label="Написать текстом" onclick={() => (typing = true)}><Icon name="keyboard" size={24} /></button>
+				</div>
+			{/if}
+			<div class="more small">
+				<button type="button" class="link" onclick={toggleVoice}>{voiceOn ? 'без звука' : 'со звуком'}</button>
+				{#if userTurns >= 3 && !draft} · <button type="button" class="link" disabled={busy} onclick={() => send(FINISH_TEXT)}>подвести итог</button>{/if}
+			</div>
+		</div>
+	{/if}
 {/if}
 
 <style>
-	.chat {
+	.row-sp {
 		display: flex;
-		flex-direction: column;
-		gap: 10px;
-		max-height: 60vh;
-		overflow-y: auto;
-		margin: 12px 0;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: 8px;
+	}
+	.allrow {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		margin: 12px 0 0;
+	}
+	.chip {
+		border: 1px solid var(--line);
+		color: var(--muted);
+		font-weight: 400;
+		font-size: 14px;
+		padding: 4px 12px;
+		gap: 6px;
+		border-radius: 14px;
+	}
+	.subwrap,
+	.mine {
+		margin-top: 10px;
+		min-height: 120px;
+	}
+	.who {
+		font-size: 12px;
+		color: var(--icon);
+	}
+	.said {
+		font-size: 19px;
+		line-height: 1.6;
+	}
+	.transcript {
+		margin-top: 10px;
 	}
 	.msg {
-		display: flex;
-		flex-direction: column;
-		max-width: 85%;
-	}
-	.msg.user {
-		align-self: flex-end;
-		align-items: flex-end;
-	}
-	.bubble {
-		padding: 10px 14px;
-		border-radius: 14px;
-		background: var(--card);
-		border: 1px solid var(--line);
+		margin-bottom: 14px;
+		font-size: 15px;
+		line-height: 1.55;
 		white-space: pre-wrap;
-		line-height: 1.45;
 	}
-	.msg.user .bubble {
-		background: var(--accent, #3b6ea5);
-		color: var(--accent-text);
-		border-color: transparent;
+	.msg.u {
+		padding-left: 14px;
+		border-left: 2px solid var(--accent);
 	}
-	.meta {
-		font-size: 0.75rem;
-		color: var(--muted);
-		margin-top: 2px;
+	.controls {
+		margin-top: 12px;
 	}
-	.avatar {
-		max-width: 220px;
-		margin: 0 auto;
+	.hint {
 		text-align: center;
+		font-size: 14px;
+		min-height: 24px;
+		margin: 6px 0 10px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
 	}
-	.rec {
-		background: var(--danger);
-		color: #fff;
+	.ctl {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 34px;
+	}
+	.side {
+		border: none;
+		color: var(--icon);
+		padding: 8px;
+	}
+	.mic {
+		width: 84px;
+		height: 84px;
+		border-radius: 42px;
+		padding: 0;
+	}
+	@keyframes pl {
+		50% {
+			box-shadow: 0 0 0 12px var(--accent-soft);
+		}
+	}
+	.mic.rec {
+		background: var(--accent-soft);
+		animation: pl 1.1s ease-in-out infinite;
+	}
+	.more {
+		text-align: center;
+		margin-top: 12px;
+		color: var(--muted);
+	}
+	.restart {
+		text-align: center;
+		margin: 14px 0 4px;
 	}
 	.belief {
 		border-top: 1px solid var(--line);

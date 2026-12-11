@@ -8,7 +8,7 @@ export const TABS = [
 ];
 
 // Сценарии: открываются из «Сейчас» или Telegram, рисуют свою шапку с «✕», панели вкладок нет
-const SCENARIOS = ['/daily', '/window', '/finish', '/welcome'];
+const SCENARIOS = ['/daily', '/window', '/finish', '/welcome', '/review', '/talk'];
 
 // Экраны с шапкой: название и куда ведёт «назад». Порядок важен: сначала более длинные адреса.
 const PAGES = [

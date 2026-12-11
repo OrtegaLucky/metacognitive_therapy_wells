@@ -269,4 +269,5 @@ export async function reviewStep(text, modelId, kind = 'stage', speaker = '', fo
 			);
 		}
 	})();
+	return { reply, hasSummary: !!summary };
 }

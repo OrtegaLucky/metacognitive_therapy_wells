@@ -4,6 +4,9 @@
 	import { EXERCISES } from '$lib/labels.js';
 	import { scopeTag } from '$lib/program.js';
 	import { createVoice, sleep, readSpeaker } from '$lib/speak.js';
+	import Face from '$lib/Face.svelte';
+	import SpeedControl from '$lib/SpeedControl.svelte';
+	import Icon from '$lib/Icon.svelte';
 
 	let { data, form } = $props();
 
@@ -46,12 +49,30 @@
 	let startedAt = 0;
 	let nowMs = $state(0);
 	let usedMin = $state(1);
+	let level = $state(0);
+	let shapes = $state(null);
+	let speaking = $state(false);
 	let runId = 0;
 	let timer;
-	const voice = createVoice({ keep: true, compact: true }); // компактная панель до перехода на шаг 6.2
+	const voice = createVoice({
+		show: false,
+		onLevel: (v, sh) => {
+			level = level * 0.4 + v * 0.6;
+			shapes = sh;
+		}
+	});
 
 	const left = $derived(Math.max(0, minutes * 60 - Math.floor((nowMs - startedAt) / 1000)));
 	const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+	$effect(() => {
+		if (phase !== 'running') return;
+		const prev = document.body.style.overflow;
+		document.body.style.overflow = 'hidden';
+		return () => {
+			document.body.style.overflow = prev;
+		};
+	});
 
 	function shuffle(a) {
 		const r = [...a];
@@ -65,11 +86,15 @@
 	async function speak(text) {
 		shown = text;
 		if (!voiceOn) return sleep(Math.min(6000, 1500 + text.length * 50));
+		speaking = true;
 		try {
 			await voice.say(text, readSpeaker());
 		} catch {
 			voiceOn = false; // голос недоступен — продолжаем текстом
-			voice.release();
+		} finally {
+			speaking = false;
+			level = 0;
+			shapes = null;
 		}
 	}
 
@@ -124,7 +149,6 @@
 		finish(true);
 		await voice.chime();
 		await speak(END);
-		voice.release();
 	}
 
 	function finish(full) {
@@ -136,6 +160,9 @@
 	function stopEarly() {
 		runId++;
 		voice.stop();
+		speaking = false;
+		level = 0;
+		shapes = null;
 		finish(false);
 	}
 
@@ -146,9 +173,8 @@
 	});
 </script>
 
-<h1>Упражнения</h1>
 {#if form?.saved}
-	<div class="card">
+	<div class="card appear">
 		<p class="done">Записано в дневник.</p>
 		<p><a href="/" class="btn big">На главную</a> <a href="/exercises" class="btn secondary" data-sveltekit-reload>Ещё раз</a></p>
 	</div>
@@ -171,41 +197,61 @@
 		{:else}
 			<p class="small muted">Две минуты: минута подавления и минута «не мешать».</p>
 		{/if}
-		<label class="inline"><input type="checkbox" bind:checked={voiceOn} /> Озвучивать (голос из «Разговора»)</label>
+		<label class="inline"><input type="checkbox" bind:checked={voiceOn} /> С голосовым сопровождением</label>
 		<p><button type="button" class="big" onclick={start}>Начать</button></p>
 	</div>
-{:else}
-	<div class="card stage">
-		{#if exercise === 'train' && phase === 'running'}
-			<div class="track" aria-hidden="true"><div class="train"><i></i><i></i><i></i><i></i></div></div>
-		{/if}
-		<p class={exercise === 'assoc' && shown.split(' ').length === 1 ? 'word' : 'phrase'}>{shown}</p>
-		{#if phase === 'running' && exercise === 'bear'}
-			<p class="small muted">{bearPart === 1 ? 'Минута 1: не думать' : 'Минута 2: не мешать'}</p>
-			<button type="button" class="big" onclick={() => counts[bearPart - 1]++}>Мысль пришла · {counts[bearPart - 1]}</button>
-		{/if}
-		{#if phase === 'running'}
-			<p class="muted small">{mmss(left)}</p>
-			<button type="button" class="secondary" onclick={stopEarly}>Закончить</button>
-		{/if}
-	</div>
+{:else if phase === 'running'}
+	<!-- Полноэкранный фокус-режим: во время упражнения на экране нет шапки, вкладок и посторонних карточек -->
+	<div class="focus appear-one" role="dialog" aria-modal="true" aria-label={EXERCISES[exercise]?.label ?? 'Упражнение'}>
+		<div class="f-inner">
+			<div class="f-top">
+				{#if voiceOn}<SpeedControl overlay />{:else}<span class="f-sp"></span>{/if}
+				<span class="f-title muted">{EXERCISES[exercise]?.label ?? 'Упражнение'}</span>
+				<button type="button" class="f-close" aria-label="Закончить" onclick={stopEarly}><Icon name="x" size={22} /></button>
+			</div>
 
-	{#if phase === 'done'}
-		<form method="POST" class="card" use:enhance>
-			<input type="hidden" name="exercise" value={exercise} />
-			<input type="hidden" name="minutes" value={usedMin} />
-			<label for="note">Что заметили (по желанию)</label>
-			{#if exercise === 'bear'}
-				<p>{bearNote}</p>
-				<p class="small muted">Обычно, когда мысль гонят, она возвращается чаще. Подавление не помогает — а если не мешать, мысль уходит сама.</p>
-				<textarea id="note" name="note">{bearNote}</textarea>
-			{:else}
-				<textarea id="note" name="note" placeholder="Например: несколько раз «садился в вагон», но получалось вернуться"></textarea>
+			{#if voiceOn}
+				<div class="f-face">
+					<Face avatar3d={data.avatar3d} {level} {shapes} mode={speaking ? 'speaking' : 'idle'} height={200} />
+				</div>
 			{/if}
-			{#if form?.error}<p class="error">{form.error}</p>{/if}
-			<p><button type="submit" class="big">Сохранить ({usedMin} мин)</button></p>
-		</form>
-	{/if}
+
+			<div class="f-stage">
+				{#if exercise === 'train'}
+					<div class="track" aria-hidden="true"><div class="train"><i></i><i></i><i></i><i></i></div></div>
+				{/if}
+				{#if exercise === 'bear'}
+					<div class="bear-step">{bearPart === 1 ? 'Минута 1 · старайтесь не думать' : 'Минута 2 · не мешайте мыслям'}</div>
+				{/if}
+				<p class={exercise === 'assoc' && shown.split(' ').length === 1 ? 'word' : 'phrase'}>{shown}</p>
+				{#if exercise === 'bear'}
+					<button type="button" class="big bear-btn" onclick={() => counts[bearPart - 1]++}>Мысль пришла · {counts[bearPart - 1]}</button>
+				{/if}
+			</div>
+
+			<div class="f-foot">
+				<div class="clock">{mmss(left)}</div>
+				<button type="button" class="secondary" onclick={stopEarly}>Закончить</button>
+			</div>
+		</div>
+	</div>
+{:else}
+	<form method="POST" class="card appear" use:enhance>
+		<input type="hidden" name="exercise" value={exercise} />
+		<input type="hidden" name="minutes" value={usedMin} />
+		<h2 style="margin-top: 0">Упражнение завершено · {usedMin} мин</h2>
+		{#if exercise === 'bear'}
+			<p>{bearNote}</p>
+			<p class="small muted">Обычно, когда мысль гонят, она возвращается чаще. Подавление не помогает — а если не мешать, мысль уходит сама.</p>
+			<label for="note">Что заметили (по желанию)</label>
+			<textarea id="note" name="note">{bearNote}</textarea>
+		{:else}
+			<label for="note">Что заметили (по желанию)</label>
+			<textarea id="note" name="note" placeholder="Например: несколько раз «садился в вагон», но получалось вернуться"></textarea>
+		{/if}
+		{#if form?.error}<p class="error">{form.error}</p>{/if}
+		<p><button type="submit" class="big">Сохранить ({usedMin} мин)</button></p>
+	</form>
 {/if}
 
 <style>
@@ -215,23 +261,91 @@
 		align-items: flex-start;
 		margin-bottom: 10px;
 	}
-	.stage {
+	.focus {
+		position: fixed;
+		inset: 0;
+		z-index: 45;
+		background: var(--bg);
+	}
+	.f-inner {
+		max-width: 760px;
+		height: 100%;
+		margin: 0 auto;
+		display: flex;
+		flex-direction: column;
+		padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px calc(env(safe-area-inset-bottom, 0px) + 20px);
+		gap: 12px;
+	}
+	.f-top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		flex-shrink: 0;
+	}
+	.f-sp {
+		width: 48px;
+	}
+	.f-title {
+		flex: 1;
 		text-align: center;
-		min-height: 220px;
+		font-size: 15px;
+		font-weight: 500;
+	}
+	.f-close {
+		border: none;
+		padding: 6px;
+		color: var(--icon);
+		background: var(--panel);
+		border-radius: 18px;
+		display: grid;
+		place-items: center;
+		width: 36px;
+		height: 36px;
+	}
+	.f-face {
+		flex-shrink: 0;
+	}
+	.f-stage {
+		flex: 1;
+		min-height: 0;
 		display: flex;
 		flex-direction: column;
 		justify-content: center;
 		align-items: center;
-		gap: 8px;
+		text-align: center;
+		gap: 14px;
+	}
+	.bear-step {
+		color: var(--accent);
+		font-size: 15px;
+		font-weight: 500;
+	}
+	.bear-btn {
+		max-width: 320px;
+	}
+	.f-foot {
+		flex-shrink: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 10px;
+	}
+	.clock {
+		font-size: 2.2rem;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
 	}
 	.word {
-		font-size: 2.4rem;
+		font-size: 2.6rem;
 		font-weight: 600;
-		margin: 16px 0;
+		margin: 8px 0;
 	}
 	.phrase {
 		font-size: 1.15rem;
-		max-width: 32em;
+		line-height: 1.5;
+		max-width: 30em;
+		margin: 0;
 	}
 	.track {
 		width: 100%;

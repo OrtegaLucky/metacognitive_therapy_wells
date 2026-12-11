@@ -21,9 +21,24 @@
 	const done = $derived(data.experiments.filter((e) => e.completed_at));
 
 	let pending = $state(null); // какая кнопка сейчас ждёт ответа
-	// Раскрыт ли блок «Новый эксперимент»: своё состояние, чтобы он не сворачивался при выборе в списке
 	// Свёрнут, пока есть незавершённые эксперименты: главное тогда — довести их
 	let newOpen = $state(!data.experiments.some((e) => !e.completed_at));
+	// Локальные тексты полей и явное раскрытие шага 2 (вывод/завершение), чтобы не вываливать финал до проведения
+	let didDraft = $state({});
+	let hapDraft = $state({});
+	let step2Open = $state({});
+
+	const didVal = (e) => didDraft[e.id] ?? e.what_i_did ?? '';
+	const hapVal = (e) => hapDraft[e.id] ?? e.what_happened ?? '';
+	const showFinish = (e) => !!(step2Open[e.id] || hapVal(e).trim() || e.gpt_questions || (form?.id === e.id && form?.error));
+
+	function appendGuided(e, did, hap) {
+		const prevDid = didVal(e).trim();
+		const prevHap = hapVal(e).trim();
+		didDraft[e.id] = prevDid ? prevDid + '\n' + did : did;
+		hapDraft[e.id] = prevHap ? prevHap + '\n' + hap : hap;
+		step2Open[e.id] = true;
+	}
 
 	const withPending = (name) => () => {
 		pending = name;
@@ -35,7 +50,6 @@
 	const errFor = (id) => (form?.error && form?.id === id ? form.error : '');
 </script>
 
-<h1>Эксперименты</h1>
 <p class="lead">Проверка убеждения на опыте: прогноз → эксперимент → что произошло → ваш вывод.</p>
 
 <details class="card add" bind:open={newOpen}>
@@ -75,49 +89,70 @@
 </details>
 
 {#each open as e (e.id)}
+	{@const readyForFinish = showFinish(e)}
 	<div class="card">
-		<p class="small muted">{fmtDate(e.created_at)} · этап {e.stage}</p>
-		<h2>{EXPERIMENT_KINDS[e.kind]?.label ?? e.kind} <span class="tag" class:new={tagOf(e.kind)?.startsWith("этап")}>{tagOf(e.kind)}</span></h2>
+		<p class="small muted" style="margin-bottom: 4px">{fmtDate(e.created_at)} · этап {e.stage}</p>
+		<h2 style="margin-top: 0">{EXPERIMENT_KINDS[e.kind]?.label ?? e.kind} <span class="tag" class:new={tagOf(e.kind)?.startsWith('этап')}>{tagOf(e.kind)}</span></h2>
 		{#if e.belief_text}<p class="small"><b>Убеждение:</b> {e.belief_text}{e.belief_before_percent != null ? ` — верю на ${e.belief_before_percent}%` : ''}</p>{/if}
 		<p class="small"><b>Прогноз:</b> {e.prediction}{e.prediction_percent != null ? ` (уверен на ${e.prediction_percent}%)` : ''}</p>
-		<p class="small muted">{EXPERIMENT_KINDS[e.kind]?.how}</p>
-		{#if e.kind === 'amplify_release' || e.kind === 'lose_control'}<GuidedRun kind={e.kind} id={e.id} />{/if}
+		{#if readyForFinish}
+			<details class="small muted how"><summary>Как провести</summary><p>{EXPERIMENT_KINDS[e.kind]?.how}</p></details>
+		{:else}
+			<p class="small muted">{EXPERIMENT_KINDS[e.kind]?.how}</p>
+		{/if}
+
+		{#if e.kind === 'amplify_release' || e.kind === 'lose_control'}
+			<GuidedRun kind={e.kind} id={e.id} avatar3d={data.avatar3d} onFill={(d, h) => appendGuided(e, d, h)} />
+		{/if}
 		{#if e.kind === 'stop_reassurance'}<DayLog id={e.id} />{/if}
 
 		<form method="POST" use:enhance={withPending(e.id)}>
 			<input type="hidden" name="id" value={e.id} />
+
 			<label for="did{e.id}">Что я сделал</label>
-			<textarea id="did{e.id}" name="what_i_did">{e.what_i_did ?? ''}</textarea>
+			<textarea id="did{e.id}" name="what_i_did" value={didVal(e)} oninput={(ev) => (didDraft[e.id] = ev.currentTarget.value)}></textarea>
 			<label for="hap{e.id}">Что произошло на самом деле</label>
-			<textarea id="hap{e.id}" name="what_happened">{e.what_happened ?? ''}</textarea>
+			<textarea id="hap{e.id}" name="what_happened" value={hapVal(e)} oninput={(ev) => (hapDraft[e.id] = ev.currentTarget.value)}></textarea>
 			<div class="row">
 				<button type="submit" formaction="?/result" class="secondary" disabled={pending === e.id}>Сохранить</button>
-				<button type="submit" formaction="?/questions" disabled={pending === e.id}>
-					{pending === e.id ? 'Думаю…' : e.gpt_questions ? 'Другие вопросы' : 'Вопросы к результату'}
-				</button>
+				{#if readyForFinish}
+					<button type="submit" formaction="?/questions" disabled={pending === e.id}>
+						{pending === e.id ? 'Думаю…' : e.gpt_questions ? 'Другие вопросы' : 'Вопросы к результату'}
+					</button>
+				{:else}
+					<button type="button" class="link small" onclick={() => (step2Open[e.id] = true)}>Перейти к выводу ›</button>
+				{/if}
 			</div>
 
-			{#if e.gpt_questions}
-				<div class="questions">
-					<ol>
-						{#each e.gpt_questions.questions as q}<li>{q}</li>{/each}
-					</ol>
-					<p class="small muted">{e.gpt_questions.label} · {(e.gpt_questions.ms / 1000).toFixed(1).replace('.', ',')} с</p>
+			{#if readyForFinish}
+				<div class="finish-step">
+					{#if e.gpt_questions}
+						<div class="questions">
+							<ol>
+								{#each e.gpt_questions.questions as q}<li>{q}</li>{/each}
+							</ol>
+							<p class="small muted">{e.gpt_questions.label} · {(e.gpt_questions.ms / 1000).toFixed(1).replace('.', ',')} с</p>
+						</div>
+					{/if}
+
+					<label for="con{e.id}">Мой вывод</label>
+					<textarea id="con{e.id}" name="conclusion" placeholder="Что этот опыт говорит о моём убеждении?"></textarea>
+					<label class="inline small">
+						Теперь верю в убеждение на <input type="number" name="belief_after_percent" min="0" max="100" style="width: 80px" /> %
+					</label>
+					<p><button type="submit" formaction="?/complete" class="big" disabled={pending === e.id}>Завершить эксперимент</button></p>
 				</div>
 			{/if}
-
-			<label for="con{e.id}">Мой вывод</label>
-			<textarea id="con{e.id}" name="conclusion" placeholder="Что этот опыт говорит о моём убеждении?"></textarea>
-			<label class="inline small">
-				Теперь верю в убеждение на <input type="number" name="belief_after_percent" min="0" max="100" style="width: 80px" /> %
-			</label>
-			<p><button type="submit" formaction="?/complete" class="big" disabled={pending === e.id}>Завершить эксперимент</button></p>
 			{#if errFor(e.id)}<p class="error">{errFor(e.id)}</p>{/if}
 		</form>
-		<form method="POST" action="?/remove" use:enhance onsubmit={(ev) => confirm('Удалить этот незавершённый эксперимент?') || ev.preventDefault()}>
-			<input type="hidden" name="id" value={e.id} />
-			<button type="submit" class="link small">Удалить</button>
-		</form>
+
+		<details class="more">
+			<summary class="small muted">Ещё</summary>
+			<form method="POST" action="?/remove" use:enhance onsubmit={(ev) => confirm('Удалить этот незавершённый эксперимент?') || ev.preventDefault()}>
+				<input type="hidden" name="id" value={e.id} />
+				<button type="submit" class="link small">Удалить эксперимент</button>
+			</form>
+		</details>
 	</div>
 {/each}
 
@@ -147,17 +182,28 @@
 {/if}
 
 <style>
+	.how {
+		margin: 6px 0;
+	}
+	.finish-step {
+		margin-top: 14px;
+		padding-top: 12px;
+		border-top: 1px solid var(--line);
+	}
 	.questions {
 		background: var(--bg);
 		border: 1px solid var(--line);
 		border-radius: 10px;
 		padding: 8px 12px;
-		margin: 12px 0;
+		margin: 0 0 12px;
 	}
 	.questions ol {
 		margin: 4px 0;
 		padding-left: 20px;
 		line-height: 1.5;
+	}
+	.more {
+		margin-top: 10px;
 	}
 	summary {
 		cursor: pointer;

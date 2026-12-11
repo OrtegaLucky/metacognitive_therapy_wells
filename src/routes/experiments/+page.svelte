@@ -1,9 +1,10 @@
 <script>
 	// Пошаговый сценарий «Эксперименты» (шаг 6.2б):
 	// 0. Вводная от аватара (1 раз автоматически на вид, дальше — по кнопке «Напомнить, как делать»)
-	// 1. Подготовка: смысл, умный выбор убеждения с прогрессом, режим «в моменте» / «по плану», прогноз
+	// 1. Подготовка (1 вопрос = 1 экран): убеждение → тема и режим → прогноз
 	// 2. Проведение: понятная инструкция + полноэкранный таймер (или дневная отметка)
 	// 3. Разбор и вывод: сравнение «Прогноз → Факт», вопросы модели, свой вывод и ползунок новой веры %
+	// 4. Экран «Эксперимент завершён»: итог, сдвиг веры, «На главную» или «Провести ещё один»
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { EXPERIMENT_KINDS } from '$lib/experiments.js';
@@ -16,6 +17,10 @@
 
 	let { data, form } = $props();
 
+	function scrollTop() {
+		if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+	}
+
 	// Текущий выбранный вид для нового эксперимента (по умолчанию — основной эксперимент этапа)
 	let chosenKind = $state('');
 	const kind = $derived(chosenKind && data.kinds.includes(chosenKind) ? chosenKind : data.primaryKind);
@@ -24,19 +29,37 @@
 	const open = $derived(data.experiments.filter((e) => !e.completed_at));
 	const done = $derived(data.experiments.filter((e) => e.completed_at));
 
+	// Экран итога сразу после завершения эксперимента (чтобы не выбрасывало молча в новую анкету)
+	let completedId = $state(null);
+	const completedExp = $derived(completedId ? done.find((e) => e.id === completedId) ?? null : null);
+
 	// Активный открытый эксперимент (показываем ровно один, не сваливая карточки друг на друга)
 	let selectedOpenId = $state(null);
 	let creatingNew = $state(false);
 	const activeExp = $derived.by(() => {
-		if (creatingNew || !open.length) return null;
+		if (completedExp || creatingNew || !open.length) return null;
 		return open.find((e) => e.id === selectedOpenId) ?? open[0];
 	});
 
-	// Если только что создали эксперимент — сразу переключаемся на него (шаг 2)
+	// Если только что создали эксперимент — переходим сразу на шаг проведения и сбрасываем скролл наверх
 	$effect(() => {
 		if (form?.createdId) {
+			completedId = null;
 			creatingNew = false;
 			selectedOpenId = form.createdId;
+			setupIdx = 0;
+			scrollTop();
+		}
+	});
+
+	// Если только что завершили эксперимент — показываем экран «Эксперимент завершён» с самого верха
+	$effect(() => {
+		if (form?.completedId) {
+			completedId = form.completedId;
+			selectedOpenId = null;
+			creatingNew = false;
+			setupIdx = 0;
+			scrollTop();
 		}
 	});
 
@@ -68,7 +91,7 @@
 	}
 
 	// Показываем вводный экран с аватаром автоматически только при первом входе в новый эксперимент этого вида
-	const showIntro = $derived(mounted && !activeExp && (seenMap[kind] ?? 0) === 0 && !skippedIntro[kind]);
+	const showIntro = $derived(mounted && !completedExp && !activeExp && (seenMap[kind] ?? 0) === 0 && !skippedIntro[kind]);
 
 	// Озвучка объяснения через полноэкранный SpeechOverlay
 	const voice = createVoice();
@@ -119,7 +142,37 @@
 	const chosenBelief = $derived(data.beliefs.find((b) => String(b.id) === String(beliefId)));
 	let showOtherBeliefs = $state(false);
 
-	// Шаг 1: режим входа и форма
+	// Пошаговая подготовка: 1 вопрос = 1 экран (belief → topic → prediction)
+	const setupSteps = $derived.by(() => {
+		const list = [];
+		if (data.beliefs.length) list.push('belief');
+		if (k.timed) list.push('topic');
+		list.push('prediction');
+		return list;
+	});
+	let setupIdx = $state(0);
+	const safeSetupIdx = $derived(Math.min(setupIdx, setupSteps.length - 1));
+	const curSetup = $derived(setupSteps[safeSetupIdx]);
+	const setupStepName = $derived(
+		curSetup === 'belief' ? 'Убеждение' : curSetup === 'topic' ? 'О чём беспокойство' : 'Прогноз'
+	);
+
+	function goSetup(i) {
+		setupIdx = Math.max(0, Math.min(i, setupSteps.length - 1));
+		scrollTop();
+	}
+
+	function startAnother() {
+		completedId = null;
+		creatingNew = open.length > 0;
+		setupIdx = 0;
+		worryTopic = '';
+		prediction = '';
+		predPct = 70;
+		scrollTop();
+	}
+
+	// Шаг 1: режим входа и поля
 	let entryMode = $state('moment'); // 'moment' | 'planned'
 	let worryTopic = $state('');
 	let prediction = $state('');
@@ -143,6 +196,11 @@
 	};
 	const afterPct = (e) => afterRates[e.id] ?? e.belief_before_percent ?? 50;
 
+	function setExpStep(id, stepNum) {
+		manualStep[id] = stepNum;
+		scrollTop();
+	}
+
 	// Извлекаем короткую тему беспокойства из what_i_did, чтобы показать её в таймере и на шаге 2
 	function extractTopic(text) {
 		const m = String(text ?? '').match(/^Тема(?:\s*\([^)]+\))?:\s*(.+)/);
@@ -155,6 +213,7 @@
 		didDraft[e.id] = prevDid ? `${prevDid}\n${did}` : did;
 		hapDraft[e.id] = prevHap ? `${prevHap}\n${hap}` : hap;
 		manualStep[e.id] = 3;
+		scrollTop();
 		// Автоматически сохраняем результат таймера на сервере, чтобы он не потерялся
 		await tick();
 		autoSaveForm?.requestSubmit();
@@ -173,7 +232,56 @@
 	const testedLabel = (n) => (n === 0 ? 'ещё не проверяли' : n === 1 ? 'проверяли 1 раз' : n >= 2 && n <= 4 ? `проверяли ${n} раза` : `проверяли ${n} раз`);
 </script>
 
-{#if activeExp}
+{#if completedExp}
+	<!-- ЭКРАН ЗАВЕРШЕНИЯ: спокойный итог и понятный выход на главную или к новому эксперименту -->
+	{@const c = completedExp}
+	<section class="card done-screen appear-one">
+		<div class="done-icon"><Icon name="circle-check" size={44} style="color: var(--accent)" /></div>
+		<h2 class="title">Эксперимент завершён</h2>
+		<p class="small muted" style="margin: 4px 0 14px">{EXPERIMENT_KINDS[c.kind]?.label ?? c.kind}</p>
+
+		<div class="done-summary">
+			<div class="ds-row">
+				<div class="k">Прогноз до</div>
+				<div class="v">{c.prediction}</div>
+			</div>
+			<div class="ds-row">
+				<div class="k">Что вышло на самом деле</div>
+				<div class="v">{c.what_happened}</div>
+			</div>
+			<div class="ds-row">
+				<div class="k">Ваш вывод</div>
+				<div class="v fact">{c.conclusion}</div>
+			</div>
+			{#if c.belief_before_percent != null || c.belief_after_percent != null}
+				<div class="ds-row">
+					<div class="k">{c.belief_text ? `Вера в «${c.belief_text}»` : 'Вера в прогноз'}</div>
+					<div class="v shift">
+						{c.belief_before_percent ?? '—'}% → <b>{c.belief_after_percent ?? '—'}%</b>
+					</div>
+				</div>
+			{/if}
+		</div>
+
+		<div class="done-actions">
+			<a href="/" class="btn big">На главную</a>
+			<button type="button" class="big secondary" onclick={startAnother}>Провести ещё один эксперимент</button>
+			{#if open.length}
+				<button
+					type="button"
+					class="link small"
+					onclick={() => {
+						completedId = null;
+						creatingNew = false;
+						scrollTop();
+					}}
+				>
+					Вернуться к другому открытому эксперименту ({open.length})
+				</button>
+			{/if}
+		</div>
+	</section>
+{:else if activeExp}
 	{@const e = activeExp}
 	{@const ek = EXPERIMENT_KINDS[e.kind] ?? EXPERIMENT_KINDS.custom}
 	{@const step = currentStep(e)}
@@ -191,6 +299,7 @@
 						onclick={() => {
 							selectedOpenId = item.id;
 							creatingNew = false;
+							scrollTop();
 						}}
 					>
 						№{idx + 1} · {fmtDate(item.created_at).slice(0, 5)}
@@ -213,9 +322,9 @@
 		<input type="hidden" name="what_happened" value={hapVal(e)} />
 	</form>
 
-	<div class="appear">
+	<div class="appear-one">
 		<div class="step-head">
-			<div class="steps-bar" aria-hidden="true">
+			<div class="steps-bar" style="grid-template-columns: repeat(3, 1fr)" aria-hidden="true">
 				<span class="on"></span>
 				<span class:on={step >= 2}></span>
 				<span class:on={step >= 3}></span>
@@ -261,9 +370,7 @@
 							method="POST"
 							action="?/result"
 							class="alt-form"
-							use:enhance={withPending('res' + e.id, () => {
-								manualStep[e.id] = 3;
-							})}
+							use:enhance={withPending('res' + e.id, () => setExpStep(e.id, 3))}
 						>
 							<input type="hidden" name="id" value={e.id} />
 							<label for="did{e.id}">О чём беспокоился и что делал</label>
@@ -294,11 +401,7 @@
 					{#if e.kind === 'stop_reassurance'}
 						<DayLog id={e.id} />
 					{/if}
-					<form
-						method="POST"
-						action="?/result"
-						use:enhance={withPending('res' + e.id)}
-					>
+					<form method="POST" action="?/result" use:enhance={withPending('res' + e.id)}>
 						<input type="hidden" name="id" value={e.id} />
 						<label for="did{e.id}">Что я делал</label>
 						<textarea
@@ -320,11 +423,7 @@
 							<button type="submit" formaction="?/result" class="secondary" disabled={pending === 'res' + e.id}>
 								{pending === 'res' + e.id ? 'Сохраняю…' : 'Сохранить'}
 							</button>
-							<button
-								type="button"
-								class="big"
-								onclick={() => (manualStep[e.id] = 3)}
-							>
+							<button type="button" class="big" onclick={() => setExpStep(e.id, 3)}>
 								Перейти к выводу ›
 							</button>
 						</div>
@@ -384,13 +483,7 @@
 				</div>
 
 				<!-- Свой вывод и переоценка убеждения -->
-				<form
-					method="POST"
-					action="?/complete"
-					use:enhance={withPending('done' + e.id, () => {
-						selectedOpenId = null;
-					})}
-				>
+				<form method="POST" action="?/complete" use:enhance={withPending('done' + e.id)}>
 					<input type="hidden" name="id" value={e.id} />
 					<input type="hidden" name="what_i_did" value={didVal(e)} />
 					<input type="hidden" name="what_happened" value={hapVal(e)} />
@@ -435,7 +528,7 @@
 			</section>
 
 			<p class="back-row">
-				<button type="button" class="link small" onclick={() => (manualStep[e.id] = 2)}>← Вернуться к проведению</button>
+				<button type="button" class="link small" onclick={() => setExpStep(e.id, 2)}>← Вернуться к проведению</button>
 			</p>
 		{/if}
 
@@ -447,7 +540,11 @@
 					<button
 						type="button"
 						class="link small"
-						onclick={() => (creatingNew = true)}
+						onclick={() => {
+							creatingNew = true;
+							setupIdx = 0;
+							scrollTop();
+						}}
 					>
 						+ Начать другой эксперимент
 					</button>
@@ -456,6 +553,8 @@
 						action="?/remove"
 						use:enhance={withPending('rm' + e.id, () => {
 							selectedOpenId = null;
+							setupIdx = 0;
+							scrollTop();
 						})}
 						onsubmit={(ev) => confirm('Удалить этот незавершённый эксперимент?') || ev.preventDefault()}
 					>
@@ -468,7 +567,7 @@
 	</div>
 {:else if showIntro}
 	<!-- ШАГ 0 · ВВОДНАЯ ОТ АВАТАРА (1 раз при первом запуске вида, дальше по запросу) -->
-	<section class="card intro appear">
+	<section class="card intro appear-one">
 		<div class="intro-face">
 			<Face avatar3d={data.avatar3d} mode="idle" height={175} />
 		</div>
@@ -487,6 +586,7 @@
 				onclick={() => {
 					markExplained(kind);
 					skippedIntro = { ...skippedIntro, [kind]: true };
+					scrollTop();
 				}}
 			>
 				Я уже знаю, перейти к эксперименту ›
@@ -494,24 +594,29 @@
 		</p>
 	</section>
 {:else}
-	<!-- ШАГ 1 · ПОДГОТОВКА НОВОГО ЭКСПЕРИМЕНТА -->
-	<div class="appear">
+	<!-- ШАГ 1 · ПОДГОТОВКА: ПО ОДНОМУ ВОПРОСУ НА ЭКРАН (без прокрутки и путаницы) -->
+	<div class="appear-one">
 		{#if creatingNew && open.length}
 			<p class="small" style="margin-top: 0">
-				<button type="button" class="link small" onclick={() => (creatingNew = false)}>
+				<button
+					type="button"
+					class="link small"
+					onclick={() => {
+						creatingNew = false;
+						scrollTop();
+					}}
+				>
 					← Вернуться к начатому эксперименту
 				</button>
 			</p>
 		{/if}
 
 		<div class="step-head">
-			<div class="steps-bar" aria-hidden="true">
-				<span class="on"></span>
-				<span></span>
-				<span></span>
+			<div class="steps-bar" style="grid-template-columns: repeat({setupSteps.length}, 1fr)" aria-hidden="true">
+				{#each setupSteps as _, i}<span class:on={i <= safeSetupIdx}></span>{/each}
 			</div>
 			<div class="step-meta">
-				<span class="small muted">Шаг 1 из 3 · Подготовка</span>
+				<span class="small muted">Подготовка · {safeSetupIdx + 1} из {setupSteps.length} · {setupStepName}</span>
 				<button type="button" class="link small" onclick={() => playExplain(kind)}>
 					{reading ? '■ Остановить' : 'Напомнить, как делать'}
 				</button>
@@ -520,25 +625,13 @@
 
 		{#if readError}<p class="error small">{readError}</p>{/if}
 
-		<section class="card">
-			<h2 class="title">{k.label}</h2>
-			<p class="purpose">{k.purpose}</p>
+		{#key curSetup}
+			<section class="card appear-one">
+				{#if curSetup === 'belief'}
+					<h2 class="title">{k.label}</h2>
+					<p class="purpose">{k.purpose}</p>
 
-			<form
-				method="POST"
-				action="?/create"
-				use:enhance={withPending('create', () => {
-					worryTopic = '';
-					prediction = '';
-				})}
-			>
-				<input type="hidden" name="kind" value={kind} />
-				<input type="hidden" name="belief_id" value={beliefId} />
-				<input type="hidden" name="belief_before_percent" value={chosenBelief?.current ?? ''} />
-
-				<!-- 1. Выбор убеждения с прогрессом -->
-				{#if data.beliefs.length}
-					<div class="field-lbl">Какое убеждение проверяем сегодня</div>
+					<div class="q-title">Какое убеждение проверим сегодня?</div>
 					<div class="belief-list">
 						{#each sortedBeliefs.primary as b, idx (b.id)}
 							<button
@@ -585,82 +678,135 @@
 							{/if}
 						{/if}
 					</div>
-				{:else}
-					<p class="small muted">Убеждения можно выписать в разделе <a href="/beliefs">«Убеждения»</a> — но эксперимент можно пройти и без них.</p>
-				{/if}
 
-				<!-- 2. Два сценария входа для экспериментов с таймером -->
-				{#if k.timed}
-					<div class="field-lbl">Как вы начинаете</div>
-					<div class="mode-grid">
+					<p style="margin: 18px 0 0">
+						<button type="button" class="big" onclick={() => goSetup(safeSetupIdx + 1)}>
+							Дальше ›
+						</button>
+					</p>
+				{:else if curSetup === 'topic'}
+					<div class="q-title" style="margin-top: 0">Что сейчас происходит?</div>
+					<div class="mode-pills">
 						<button
 							type="button"
-							class="mode-btn"
+							class="mode-pill"
 							class:on={entryMode === 'moment'}
 							onclick={() => (entryMode = 'moment')}
 						>
-							<b>Беспокойство уже началось</b>
-							<span class="small muted">Поймал мысль прямо сейчас — усилю и проверю</span>
+							Уже беспокоюсь
 						</button>
 						<button
 							type="button"
-							class="mode-btn"
+							class="mode-pill"
 							class:on={entryMode === 'planned'}
 							onclick={() => (entryMode = 'planned')}
 						>
-							<b>Тренировка по плану</b>
-							<span class="small muted">Сам выберу привычную тему и проверю</span>
+							По плану
 						</button>
 					</div>
-					<input type="hidden" name="entry_mode" value={entryMode} />
+					<p class="small muted" style="margin: 8px 0 14px">
+						{entryMode === 'moment'
+							? 'Мысль уже крутится прямо сейчас — усилим её на 2 минуты и проверим, отпустит ли.'
+							: 'Выберите привычную тревожную тему — специально проверим её в спокойной обстановке.'}
+					</p>
 
 					<label for="topic">
-						{entryMode === 'moment' ? 'О чём сейчас беспокойство? (коротко)' : 'Какую тему возьмём для тренировки?'}
+						{entryMode === 'moment' ? 'О чём сейчас мысль? (коротко)' : 'Какую тему возьмём?'}
 					</label>
 					<input
 						id="topic"
-						name="worry_topic"
 						type="text"
 						bind:value={worryTopic}
-						placeholder={entryMode === 'moment' ? 'Например: не успею сдать задачу вовремя' : 'Выберите ниже или напишите свою тему'}
+						placeholder={entryMode === 'moment' ? 'Например: не успею сдать задачу вовремя' : 'Выберите ниже или напишите свою'}
 						maxlength="240"
 					/>
+
 					{#if entryMode === 'planned' && data.recentTriggers.length}
 						<div class="chips">
 							{#each data.recentTriggers as t}
-								<button type="button" class="chip" onclick={() => (worryTopic = t)}>{t}</button>
+								<button type="button" class="chip" class:on={worryTopic === t} onclick={() => (worryTopic = t)}>{t}</button>
 							{/each}
 						</div>
 					{/if}
+
+					<div class="step-nav">
+						<button type="button" class="big" onclick={() => goSetup(safeSetupIdx + 1)}>
+							Дальше ›
+						</button>
+						{#if safeSetupIdx > 0}
+							<button type="button" class="link small" onclick={() => goSetup(safeSetupIdx - 1)}>
+								‹ Назад
+							</button>
+						{/if}
+					</div>
+				{:else}
+					<form
+						method="POST"
+						action="?/create"
+						use:enhance={withPending('create', () => {
+							worryTopic = '';
+							prediction = '';
+							predPct = 70;
+						})}
+					>
+						<input type="hidden" name="kind" value={kind} />
+						<input type="hidden" name="belief_id" value={beliefId} />
+						<input type="hidden" name="belief_before_percent" value={chosenBelief?.current ?? ''} />
+						<input type="hidden" name="entry_mode" value={k.timed ? entryMode : ''} />
+						<input type="hidden" name="worry_topic" value={worryTopic} />
+
+						{#if setupSteps.length === 1}
+							<h2 class="title">{k.label}</h2>
+							<p class="purpose">{k.purpose}</p>
+						{/if}
+
+						<div class="q-title" style="margin-top: {setupSteps.length === 1 ? 10 : 0}px">
+							Что, по-вашему, случится?
+						</div>
+						<p class="small muted" style="margin: 4px 0 10px">
+							Зафиксируйте прогноз до опыта — потом сравним с тем, что вышло на самом деле.
+						</p>
+
+						{#if k.predictionExamples?.length}
+							<div class="chips" style="margin-bottom: 10px">
+								{#each k.predictionExamples as ex}
+									<button type="button" class="chip" class:on={prediction === ex} onclick={() => (prediction = ex)}>{ex}</button>
+								{/each}
+							</div>
+						{/if}
+
+						<textarea
+							id="prediction"
+							name="prediction"
+							bind:value={prediction}
+							placeholder={k.predictionHint}
+							required
+						></textarea>
+
+						<div class="rate-head">
+							<label for="pred-pct" style="margin: 0">Насколько уверены в этом прогнозе?</label>
+							<b class="pct">{predPct}%</b>
+						</div>
+						<input id="pred-pct" type="range" name="prediction_percent" min="0" max="100" step="5" bind:value={predPct} />
+
+						{#if form?.error && form?.id == null}<p class="error">{form.error}</p>{/if}
+
+						<div class="step-nav">
+							<button type="submit" class="big" disabled={pending === 'create'}>
+								{pending === 'create' ? 'Запускаю…' : 'Начать эксперимент ›'}
+							</button>
+							{#if safeSetupIdx > 0}
+								<button type="button" class="link small" onclick={() => goSetup(safeSetupIdx - 1)}>
+									‹ Назад
+								</button>
+							{/if}
+						</div>
+					</form>
 				{/if}
+			</section>
+		{/key}
 
-				<!-- 3. Прогноз -->
-				<label for="prediction">Прогноз: что, по-вашему, случится?</label>
-				<textarea
-					id="prediction"
-					name="prediction"
-					bind:value={prediction}
-					placeholder={k.predictionHint}
-					required
-				></textarea>
-
-				<div class="rate-head">
-					<label for="pred-pct" style="margin: 0">Насколько уверены в этом прогнозе?</label>
-					<b class="pct">{predPct}%</b>
-				</div>
-				<input id="pred-pct" type="range" name="prediction_percent" min="0" max="100" step="5" bind:value={predPct} />
-
-				{#if form?.error && form?.id == null}<p class="error">{form.error}</p>{/if}
-
-				<p style="margin: 14px 0 0">
-					<button type="submit" class="big" disabled={pending === 'create'}>
-						{pending === 'create' ? 'Создаю…' : 'Перейти к эксперименту ›'}
-					</button>
-				</p>
-			</form>
-		</section>
-
-		{#if data.kinds.length > 1}
+		{#if safeSetupIdx === 0 && data.kinds.length > 1}
 			<details class="alt-kinds">
 				<summary class="small muted">Выбрать другой вид эксперимента</summary>
 				<div class="kind-list">
@@ -672,6 +818,8 @@
 							onclick={() => {
 								chosenKind = id;
 								pickedBeliefId = undefined;
+								setupIdx = 0;
+								scrollTop();
 							}}
 						>
 							<b>{EXPERIMENT_KINDS[id].label}</b>
@@ -684,7 +832,7 @@
 	</div>
 {/if}
 
-{#if done.length}
+{#if done.length && !completedExp}
 	<details class="history">
 		<summary>Завершённые эксперименты · {done.length}</summary>
 		{#each done as e (e.id)}
@@ -708,7 +856,6 @@
 	}
 	.steps-bar {
 		display: grid;
-		grid-template-columns: repeat(3, 1fr);
 		gap: 6px;
 		margin-bottom: 8px;
 	}
@@ -730,11 +877,17 @@
 		margin: 0;
 		font-size: 20px;
 	}
+	.q-title {
+		font-size: 18px;
+		font-weight: 500;
+		margin: 12px 0 8px;
+		line-height: 1.35;
+	}
 	.purpose {
-		margin: 8px 0 14px;
+		margin: 6px 0 12px;
 		line-height: 1.5;
 		color: var(--muted);
-		font-size: 0.95rem;
+		font-size: 0.94rem;
 	}
 	.intro {
 		text-align: center;
@@ -750,6 +903,41 @@
 	}
 	.intro-skip {
 		margin: 14px 0 0;
+	}
+	.done-screen {
+		text-align: center;
+		padding: 22px 16px;
+	}
+	.done-icon {
+		margin-bottom: 8px;
+	}
+	.done-summary {
+		text-align: left;
+		display: grid;
+		gap: 10px;
+		padding: 12px;
+		border-radius: 12px;
+		background: var(--bg);
+		border: 1px solid var(--line);
+		margin-bottom: 18px;
+	}
+	.ds-row {
+		padding-top: 8px;
+		border-top: 1px solid var(--line);
+	}
+	.ds-row:first-child {
+		padding-top: 0;
+		border-top: none;
+	}
+	.shift {
+		font-size: 1.05rem;
+	}
+	.shift b {
+		color: var(--accent);
+	}
+	.done-actions {
+		display: grid;
+		gap: 10px;
 	}
 	.open-bar {
 		display: flex;
@@ -776,10 +964,6 @@
 		border-color: var(--accent);
 		color: var(--accent);
 		background: var(--accent-soft);
-	}
-	.field-lbl {
-		font-weight: 500;
-		margin: 14px 0 8px;
 	}
 	.belief-list {
 		display: grid;
@@ -825,29 +1009,24 @@
 		color: var(--accent);
 		font-weight: 500;
 	}
-	.mode-grid {
+	.mode-pills {
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		gap: 8px;
+		margin-top: 8px;
 	}
-	@media (max-width: 460px) {
-		.mode-grid {
-			grid-template-columns: 1fr;
-		}
-	}
-	.mode-btn {
-		text-align: left;
-		padding: 12px;
+	.mode-pill {
+		padding: 12px 10px;
 		border-radius: 12px;
 		border: 1px solid var(--line);
 		background: var(--bg);
 		color: var(--text);
-		display: grid;
-		gap: 4px;
-		font-weight: 400;
+		font-size: 15px;
+		font-weight: 500;
 	}
-	.mode-btn.on {
+	.mode-pill.on {
 		border-color: var(--accent);
+		color: var(--accent);
 		background: var(--accent-soft);
 	}
 	.chips {
@@ -857,13 +1036,24 @@
 		margin-top: 8px;
 	}
 	.chip {
-		padding: 6px 10px;
+		padding: 7px 11px;
 		border-radius: 999px;
 		border: 1px solid var(--line);
 		background: var(--bg);
 		color: var(--text);
 		font-size: 13px;
 		font-weight: 400;
+	}
+	.chip.on {
+		border-color: var(--accent);
+		color: var(--accent);
+		background: var(--accent-soft);
+	}
+	.step-nav {
+		display: grid;
+		gap: 10px;
+		justify-items: center;
+		margin-top: 18px;
 	}
 	.rate-head {
 		display: flex;

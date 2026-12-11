@@ -1,10 +1,16 @@
 // Звук для аватара через Web Audio с поправками для iPhone (Safari):
 // 1) бесшумный режим глушит Web Audio — просим тип сессии «playback», как у плеера;
-// 2) iOS «усыпляет» звук страницы (блокировка экрана, другое приложение) —
-//    будим его прямо по нажатию и запускаем короткую тишину, это «разблокирует» звук;
-// 3) если звук так и не проснулся, создаём его заново.
+// 2) iOS «усыпляет» или прерывает звук страницы (блокировка экрана, другое приложение) —
+//    прямо в обработчике нажатия пересоздаём «interrupted» контекст и запускаем короткую тишину;
+// 3) все ожидания ctx.resume()/ctx.close() ограничены таймаутом, чтобы Safari никогда не «вешал» таймер.
 
 let ctx = null;
+
+const withTimeout = (promise, ms = 1500) =>
+	Promise.race([
+		Promise.resolve(promise).catch(() => {}),
+		new Promise((r) => setTimeout(r, ms))
+	]);
 
 export function audioState() {
 	return ctx?.state ?? 'нет';
@@ -17,33 +23,40 @@ export function unlockAudio(onState) {
 	} catch {
 		/* старый Safari — без этой настройки */
 	}
+	if (ctx && ctx.state === 'interrupted') {
+		const dead = ctx;
+		ctx = null;
+		dead.close().catch(() => {});
+	}
 	if (!ctx || ctx.state === 'closed') {
 		ctx = new AudioContext();
-		ctx.onstatechange = () => onState?.(ctx.state);
+		ctx.onstatechange = () => onState?.(ctx?.state ?? 'нет');
 	}
-	const s = ctx.createBufferSource();
-	s.buffer = ctx.createBuffer(1, 1, 22050);
-	s.connect(ctx.destination);
-	s.start(0);
-	const resumed = ctx.resume().catch(() => {});
+	try {
+		const s = ctx.createBufferSource();
+		s.buffer = ctx.createBuffer(1, 1, 22050);
+		s.connect(ctx.destination);
+		s.start(0);
+	} catch {
+		/* не удалось запустить тишину */
+	}
+	const resumed = withTimeout(ctx.resume(), 1500);
 	onState?.(ctx.state);
 	return { ctx, resumed };
 }
 
 /** Перед воспроизведением: убедиться, что звук работает. Возвращает контекст или null. */
 export async function ensureRunning(resumed, onState) {
-	await resumed;
-	if (ctx.state !== 'running') await ctx.resume().catch(() => {});
+	await withTimeout(resumed, 1500);
+	if (!ctx || ctx.state === 'closed') return null;
+	if (ctx.state !== 'running') await withTimeout(ctx.resume(), 1500);
 	if (ctx.state !== 'running') {
-		// iOS иногда держит старый контекст в состоянии interrupted — пробуем новый
-		try {
-			await ctx.close();
-		} catch {
-			/* уже закрыт */
-		}
+		// iOS иногда держит старый контекст в состоянии interrupted — пробуем новый (с таймаутом)
+		const dead = ctx;
 		ctx = new AudioContext();
-		ctx.onstatechange = () => onState?.(ctx.state);
-		await ctx.resume().catch(() => {});
+		ctx.onstatechange = () => onState?.(ctx?.state ?? 'нет');
+		dead.close().catch(() => {});
+		await withTimeout(ctx.resume(), 1500);
 	}
 	onState?.(ctx.state);
 	return ctx.state === 'running' ? ctx : null;

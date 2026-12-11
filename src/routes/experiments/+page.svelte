@@ -963,6 +963,7 @@
 	}
 	.foot-bar {
 		margin-top: 12px;
+		padding-bottom: 20px;
 	}
 	.more-menu summary {
 		cursor: pointer;

@@ -64,6 +64,10 @@
 
 	const left = $derived(Math.max(0, minutes * 60 - Math.floor((nowMs - startedAt) / 1000)));
 	const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+	function portal(node) {
+		document.body.appendChild(node);
+		return { destroy() { node.remove(); } };
+	}
 
 	$effect(() => {
 		if (phase !== 'running') return;
@@ -201,8 +205,8 @@
 		<p><button type="button" class="big" onclick={start}>Начать</button></p>
 	</div>
 {:else if phase === 'running'}
-	<!-- Полноэкранный фокус-режим: во время упражнения на экране нет шапки, вкладок и посторонних карточек -->
-	<div class="focus appear-one" role="dialog" aria-modal="true" aria-label={EXERCISES[exercise]?.label ?? 'Упражнение'}>
+	<!-- Полноэкранный фокус-режим в document.body: во время упражнения на экране нет шапки, вкладок и посторонних карточек -->
+	<div class="focus" use:portal role="dialog" aria-modal="true" aria-label={EXERCISES[exercise]?.label ?? 'Упражнение'}>
 		<div class="f-inner">
 			<div class="f-top">
 				{#if voiceOn}<SpeedControl overlay />{:else}<span class="f-sp"></span>{/if}
@@ -264,8 +268,9 @@
 	.focus {
 		position: fixed;
 		inset: 0;
-		z-index: 45;
+		z-index: 60;
 		background: var(--bg);
+		overflow-y: auto;
 	}
 	.f-inner {
 		max-width: 760px;

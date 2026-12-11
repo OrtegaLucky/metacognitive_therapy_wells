@@ -119,15 +119,27 @@ export function createVoice({ onLevel: own, show = true, compact = false, onStar
 			return p;
 		}
 		if (cache.size >= MAX_CACHE) cache.delete(cache.keys().next().value);
+		const reqAc = new AbortController();
+		const onOuterAbort = () => reqAc.abort();
+		if (signal) {
+			if (signal.aborted) reqAc.abort();
+			else signal.addEventListener('abort', onOuterAbort, { once: true });
+		}
+		const reqTimeout = setTimeout(() => reqAc.abort(), 15_000);
 		const p = fetch('/api/tts', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ text: text.slice(0, 1000), speaker, rate }),
-			signal
-		}).then(async (res) => {
-			if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.status);
-			return res.arrayBuffer();
-		});
+			signal: reqAc.signal
+		})
+			.then(async (res) => {
+				if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.status);
+				return res.arrayBuffer();
+			})
+			.finally(() => {
+				clearTimeout(reqTimeout);
+				signal?.removeEventListener('abort', onOuterAbort);
+			});
 		p.catch(() => cache.delete(key));
 		cache.set(key, p);
 		return p;
@@ -171,10 +183,11 @@ export function createVoice({ onLevel: own, show = true, compact = false, onStar
 	/** Проиграть один готовый звук (для коротких фраз say); промис завершается, когда фраза договорена. */
 	async function playSingle(buf, text, myRun) {
 		const c = await ctx();
-		if (!c || stopped || myRun !== runId || !buf) return;
+		if (!c || c.state !== 'running' || stopped || myRun !== runId || !buf) return;
 		const an = startMeter(c);
 		announcePart(text, buf.duration * 1000, undefined, myRun);
 		const waitAbort = new Promise((r) => (stopWait = r));
+		let guardTimer = 0;
 		try {
 			await Promise.race([
 				waitAbort,
@@ -183,14 +196,19 @@ export function createVoice({ onLevel: own, show = true, compact = false, onStar
 					src.buffer = buf;
 					src.connect(an);
 					activeSources.add(src);
-					src.onended = () => {
+					const done = () => {
+						clearTimeout(guardTimer);
 						activeSources.delete(src);
 						resolve();
 					};
+					src.onended = done;
+					// Страховка для iOS Safari: если onended не сработает при сворачивании/перебоях звука, не зависаем навечно
+					guardTimer = setTimeout(done, Math.ceil((buf.duration + 2.5) * 1000));
 					src.start();
 				})
 			]);
 		} finally {
+			clearTimeout(guardTimer);
 			if (myRun === runId) {
 				stopWait = null;
 				stopMeter();

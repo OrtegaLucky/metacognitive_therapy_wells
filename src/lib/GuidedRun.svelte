@@ -1,9 +1,7 @@
 <script>
 	// Пошаговый проход эксперимента с таймером (этапы 3–5).
-	// Во время активного таймера открывается полноэкранный фокус-режим без лишних карточек, форм и нижней панели.
-	// amplify_release: 2 минуты усиливаем беспокойство → отпускаем, засекаем, за сколько отпустило.
-	// lose_control: 5–15 минут беспокоимся изо всех сил → отмечаем, случилось ли то, чего боялись.
-	// В конце передаёт итог в родительский экран через onFill(did, happened).
+	// Полноэкранный фокус-режим монтируется напрямую в document.body (portal), чтобы анимации/карточки родителя
+	// не ломали position: fixed на iOS Safari. Таймер стартует сразу и никогда не зависает из-за озвучки.
 	import { onDestroy } from 'svelte';
 	import { createVoice, sleep, readSpeaker } from '$lib/speak.js';
 	import Face from '$lib/Face.svelte';
@@ -26,12 +24,25 @@
 	};
 	const plan = $derived(PLAN[kind]);
 
+	// Переносим полноэкранный слой прямо в <body>, чтобы transform/animation родительских карточек не обрезали fixed
+	function portal(node) {
+		document.body.appendChild(node);
+		return {
+			destroy() {
+				node.remove();
+			}
+		};
+	}
+
 	let step = $state('idle'); // idle | push | release | ask | done
 	let minutes = $state(2);
 	$effect(() => {
 		minutes = kind === 'lose_control' ? 10 : 2;
 	});
 	let voiceOn = $state(true);
+	let soundError = $state(false);
+	let paused = $state(false);
+	let skipPush = false;
 	let shown = $state('');
 	let left = $state(0);
 	let releaseSec = $state(0);
@@ -69,19 +80,29 @@
 		};
 	});
 
-	async function speak(text) {
+	async function speak(text, my) {
 		shown = text;
 		if (!voiceOn) return;
 		speaking = true;
+		soundError = false;
 		try {
 			await voice.say(text, readSpeaker());
 		} catch {
-			voiceOn = false;
+			if (my === runId) soundError = true;
 		} finally {
-			speaking = false;
-			level = 0;
-			shapes = null;
+			if (my === runId) {
+				speaking = false;
+				level = 0;
+				shapes = null;
+			}
 		}
+	}
+
+	function retrySound() {
+		voice.unlock();
+		voiceOn = true;
+		soundError = false;
+		if (shown) void speak(shown, runId);
 	}
 
 	async function run() {
@@ -90,34 +111,60 @@
 		const my = ++runId;
 		const live = () => my === runId;
 		extraNote = '';
+		paused = false;
+		skipPush = false;
+		soundError = false;
 		step = 'push';
-		left = minutes * 60;
-		await speak(plan.start);
-		const end = Date.now() + minutes * 60_000;
-		let nextPush = Date.now() + 40_000;
-		for (let i = 0; live() && Date.now() < end; ) {
-			left = Math.ceil((end - Date.now()) / 1000);
-			if (Date.now() >= nextPush && end - Date.now() > 15_000) {
-				await speak(plan.push[i++ % plan.push.length]);
-				nextPush = Date.now() + 40_000;
-			}
+		let remainMs = minutes * 60_000;
+		left = Math.ceil(remainMs / 1000);
+
+		// Озвучка запускается параллельно и никогда не блокирует старт таймера
+		void speak(plan.start, my);
+
+		let lastTick = Date.now();
+		let nextPushMs = 40_000;
+		let elapsedMs = 0;
+		let promptIdx = 0;
+
+		while (live() && remainMs > 0 && !skipPush) {
 			await sleep(250);
+			if (!live()) return;
+			const now = Date.now();
+			const dt = now - lastTick;
+			lastTick = now;
+			if (paused) continue;
+			remainMs = Math.max(0, remainMs - dt);
+			elapsedMs += dt;
+			left = Math.ceil(remainMs / 1000);
+			if (elapsedMs >= nextPushMs && remainMs > 15_000 && !speaking) {
+				void speak(plan.push[promptIdx++ % plan.push.length], my);
+				nextPushMs = elapsedMs + 40_000;
+			}
 		}
 		if (!live()) return;
 		left = 0;
-		await voice.chime();
+		voice.stop();
+		await voice.chime().catch(() => {});
+		if (!live()) return;
+
 		if (plan.release) {
 			step = 'release';
 			releaseSec = 0;
 			const t0 = Date.now();
 			const tick = setInterval(() => (releaseSec = Math.round((Date.now() - t0) / 1000)), 500);
-			speak(plan.release);
+			void speak(plan.release, my);
 			while (live() && step === 'release' && Date.now() - t0 < 5 * 60_000) await sleep(250);
 			clearInterval(tick);
 			releaseSec = Math.round((Date.now() - t0) / 1000);
 			if (!live()) return;
 		}
 		step = 'ask';
+	}
+
+	function togglePause() {
+		paused = !paused;
+		if (paused) voice.stop();
+		else voice.unlock();
 	}
 
 	function fill(did, happened) {
@@ -160,6 +207,7 @@
 	function cancel() {
 		runId++;
 		voice.stop();
+		paused = false;
 		speaking = false;
 		level = 0;
 		shapes = null;
@@ -190,8 +238,8 @@
 		</button>
 	</div>
 {:else}
-	<!-- Полноэкранный фокус-режим во время эксперимента -->
-	<div class="focus appear-one" role="dialog" aria-modal="true" aria-label={stepLabel}>
+	<!-- Полноэкранный фокус-режим в document.body: без шапки, нижнего меню и карточек фона -->
+	<div class="focus" use:portal role="dialog" aria-modal="true" aria-label={stepLabel}>
 		<div class="f-inner">
 			<div class="f-top">
 				{#if voiceOn && step !== 'ask'}<SpeedControl overlay />{:else}<span class="f-sp"></span>{/if}
@@ -212,10 +260,23 @@
 			<div class="f-body">
 				{#if step === 'push'}
 					<p class="prompt">{shown}</p>
-					<div class="clock">{mmss(left)}</div>
+					<div class="clock" class:dim={paused}>{mmss(left)}</div>
+					{#if paused}<div class="small muted">На паузе</div>{/if}
+					{#if soundError}
+						<p class="small muted sound-hint">
+							Без звука — читайте подсказку на экране.
+							<button type="button" class="link small" onclick={retrySound}>Включить звук</button>
+						</p>
+					{/if}
 				{:else if step === 'release'}
 					<p class="prompt">{shown}</p>
 					<div class="clock">{mmss(releaseSec)}</div>
+					{#if soundError}
+						<p class="small muted sound-hint">
+							Без звука — читайте подсказку на экране.
+							<button type="button" class="link small" onclick={retrySound}>Включить звук</button>
+						</p>
+					{/if}
 				{:else if step === 'ask'}
 					{#if kind === 'amplify_release'}
 						<h2 class="q">Получилось отпустить беспокойство прямо сейчас?</h2>
@@ -251,7 +312,23 @@
 			</div>
 
 			<div class="f-foot">
-				{#if step === 'release'}
+				{#if step === 'push'}
+					<div class="foot-btns">
+						<button type="button" class="secondary" onclick={togglePause}>
+							<Icon name={paused ? 'player-play' : 'player-pause'} size={18} />
+							{paused ? 'Продолжить' : 'Пауза'}
+						</button>
+						{#if plan?.release}
+							<button type="button" class="secondary" onclick={() => (skipPush = true)}>
+								Перейти к отпусканию ›
+							</button>
+						{:else}
+							<button type="button" class="secondary" onclick={() => (skipPush = true)}>
+								Завершить таймер ›
+							</button>
+						{/if}
+					</div>
+				{:else if step === 'release'}
 					<button
 						type="button"
 						class="big"
@@ -312,17 +389,18 @@
 	.focus {
 		position: fixed;
 		inset: 0;
-		z-index: 45;
+		z-index: 60;
 		background: var(--bg);
+		overflow-y: auto;
 	}
 	.f-inner {
 		max-width: 760px;
-		height: 100%;
+		min-height: 100dvh;
 		margin: 0 auto;
 		display: flex;
 		flex-direction: column;
 		padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px calc(env(safe-area-inset-bottom, 0px) + 20px);
-		gap: 10px;
+		gap: 14px;
 	}
 	.f-top {
 		display: flex;
@@ -373,11 +451,15 @@
 		align-items: center;
 		text-align: center;
 		gap: 14px;
+		padding: 8px 0;
 	}
 	.prompt {
 		font-size: 1.08rem;
 		line-height: 1.5;
 		max-width: 30em;
+		margin: 0;
+	}
+	.sound-hint {
 		margin: 0;
 	}
 	.q {
@@ -401,12 +483,22 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
+		gap: 12px;
+	}
+	.foot-btns {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
 		gap: 10px;
+		width: 100%;
 	}
 	.clock {
 		font-size: 2.8rem;
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 		margin: 4px 0;
+	}
+	.clock.dim {
+		opacity: 0.45;
 	}
 </style>

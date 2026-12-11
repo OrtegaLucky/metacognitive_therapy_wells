@@ -106,7 +106,56 @@ export function speechParts(text) {
 /** Абзацы (озвучка этапа) → один текст: абзац без знака в конце получает точку, чтобы не слиться со следующим. */
 export const joinParagraphs = (list) =>
 	(list ?? [])
-		.map((x) => String(x).trim())
+		.map((x) => String(typeof x === 'string' ? x : (x?.text ?? '')).trim())
 		.filter(Boolean)
 		.map((x) => (/[.!?…:;»"')\]]$/.test(x) ? x : x + '.'))
 		.join(' ');
+
+/**
+ * Структурированные блоки ({ kind: 'heading' | 'item' | 'text', text, display?, heading? }) →
+ * плоская очередь кусков для озвучки с естественными паузами между разделами, абзацами и пунктами списка.
+ */
+export function speechBlocks(blocks) {
+	const out = [];
+	let prevKind = null;
+	for (const raw of blocks ?? []) {
+		const b = typeof raw === 'string' ? { kind: 'text', text: raw, heading: '' } : raw;
+		const parts = speechParts(b?.text ?? '');
+		if (!parts.length) continue;
+		const kind = b.kind || 'text';
+		const heading = b.heading ?? '';
+		// Если задан display (например, «1. Откройте…» при text «Первое. Откройте…»), переносим его префикс на первый кусок
+		let firstDisplay = parts[0];
+		if (b.display && b.display !== b.text) {
+			const cleanText = norm(b.text);
+			const cleanDisp = norm(b.display);
+			if (parts.length === 1) firstDisplay = cleanDisp;
+			else {
+				// Заменяем «Первое. » → «1. » или добавляем «— » в начале первого куска
+				const tail = parts[0].replace(/^[А-ЯЁа-яё]+\.\s+/, '');
+				if (b.num && cleanDisp.startsWith(`${b.num}. `) && parts[0] !== tail) firstDisplay = `${b.num}. ${tail}`;
+				else if (cleanDisp.startsWith('— ') && !parts[0].startsWith('— ')) firstDisplay = `— ${parts[0]}`;
+			}
+		}
+		const pauseBeforeMs = !out.length
+			? 0
+			: kind === 'heading'
+				? 650
+				: prevKind === 'heading'
+					? 450
+					: kind === 'item' && prevKind === 'item'
+						? 380
+						: 450;
+		parts.forEach((p, idx) => {
+			out.push({
+				text: p,
+				display: idx === 0 ? firstDisplay : p,
+				kind,
+				heading,
+				pauseBeforeMs: idx === 0 ? pauseBeforeMs : 0
+			});
+		});
+		prevKind = kind;
+	}
+	return out;
+}

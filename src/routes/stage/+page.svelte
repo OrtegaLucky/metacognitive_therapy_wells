@@ -2,7 +2,7 @@
 	import { onDestroy } from 'svelte';
 	import { fmtDate } from '$lib/labels.js';
 	import { EXPERIMENT_KINDS } from '$lib/experiments.js';
-	import { createVoice, readSpeaker, joinParagraphs } from '$lib/speak.js';
+	import { createVoice, readSpeaker } from '$lib/speak.js';
 
 	let { data, form } = $props();
 	const n = $derived(data.profile.current_stage);
@@ -23,8 +23,8 @@
 		const id = ++runId;
 		const sp = readSpeaker();
 		try {
-			// Абзацы — одним текстом через нарезку: первый кусок короткий, звучит почти сразу (docs/voice)
-			await voice.speakAll(joinParagraphs(data.speech), sp);
+			// Структурированные блоки (заголовки, абзацы, списки) с паузами и полноэкранным показом субтитров
+			await voice.speakAll(data.speech, sp, { title: `Этап ${n}` });
 		} catch (e) {
 			readError = 'Не получилось озвучить: ' + (e?.message ?? e);
 		}

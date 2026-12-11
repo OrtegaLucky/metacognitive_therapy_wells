@@ -9,6 +9,7 @@
 	import VoiceFields from '$lib/VoiceFields.svelte';
 	import Friction from '$lib/Friction.svelte';
 	import SpeechOverlay from '$lib/SpeechOverlay.svelte';
+	import { speech } from '$lib/speech.svelte.js';
 	import Icon from '$lib/Icon.svelte';
 	import { TABS, isScenario, isTabRoot, activeTab, pageInfo } from '$lib/nav.js';
 
@@ -33,7 +34,7 @@
 {#if data.authed}<VoiceFields /><SpeechOverlay avatar3d={data.avatar3d} />{/if}
 
 <main class:with-tabs={shell === 'tab' || shell === 'page'} class:scenario={shell === 'scenario'}>
-	{#if shell !== 'none'}<Friction />{/if}
+	{#if shell !== 'none' && !(speech.active && speech.full)}<Friction />{/if}
 	{@render children()}
 </main>
 

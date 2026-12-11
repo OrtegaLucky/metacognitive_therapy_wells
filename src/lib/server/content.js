@@ -21,28 +21,70 @@ export function getStageHtml(number) {
 	return marked.parse(fs.readFileSync(file, 'utf8'));
 }
 
-/** Текст этапа для озвучки: без разметки, кусками не длиннее 900 знаков (ограничение службы голоса — 1000). */
+const ORDINALS = ['Первое', 'Второе', 'Третье', 'Четвёртое', 'Пятое', 'Шестое', 'Седьмое', 'Восьмое', 'Девятое', 'Десятое'];
+
+const cleanInline = (s) =>
+	s
+		.replace(/[*_`]/g, '')
+		.replace(/→/g, ' — ')
+		.replace(/\s+/g, ' ')
+		.trim();
+
+/**
+ * Структурированный текст этапа для озвучки: сохраняет заголовки, абзацы и пункты списков,
+ * чтобы голос делал естественные паузы, а на экране отображался текущий подзаголовок.
+ * Возвращает массив блоков: { kind: 'heading' | 'item' | 'text', text, display?, heading }.
+ */
 export function stageSpeech(number) {
 	const file = path.join(DIR, 'stages', `${String(number).padStart(2, '0')}.md`);
 	if (!fs.existsSync(file)) return [];
-	const plain = fs
-		.readFileSync(file, 'utf8')
-		.replace(/^#+\s*/gm, '')
-		.replace(/^>\s*/gm, '')
-		.replace(/^\s*(?:[-*]|\d+\.)\s+/gm, '')
-		.replace(/[*_`]/g, '')
-		.replace(/→/g, ' — ');
-	// Абзацы целиком; строки внутри (пункты списка) — через точку, если в конце строки нет своего знака.
-	// Куски для голоса режет speakAll (speech-parts.js) — здесь не режем, чтобы не рвать слова.
-	return plain
-		.split(/\n\s*\n/)
-		.map((para) =>
-			para
-				.split(/\s*\n\s*/)
-				.map((l) => l.trim())
-				.filter(Boolean)
-				.map((l, i, all) => (i < all.length - 1 && !/[.!?…:;,—–-]$/.test(l) ? l + '.' : l))
-				.join(' ')
-		)
-		.filter(Boolean);
+	const blocks = [];
+	let heading = '';
+	let para = [];
+
+	const flushPara = () => {
+		if (!para.length) return;
+		const text = cleanInline(para.join(' '));
+		if (text) blocks.push({ kind: 'text', text, heading });
+		para = [];
+	};
+
+	for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+		const line = raw.trim();
+		if (!line) {
+			flushPara();
+			continue;
+		}
+		const h = line.match(/^#{1,6}\s+(.+)$/);
+		if (h) {
+			flushPara();
+			const text = cleanInline(h[1]);
+			if (text) {
+				heading = text;
+				blocks.push({ kind: 'heading', text, heading });
+			}
+			continue;
+		}
+		const ol = line.match(/^(\d+)\.\s+(.+)$/);
+		if (ol) {
+			flushPara();
+			const num = Number(ol[1]);
+			const body = cleanInline(ol[2]);
+			if (body) {
+				const lead = ORDINALS[num - 1] ?? `Пункт ${num}`;
+				blocks.push({ kind: 'item', num, text: `${lead}. ${body}`, display: `${num}. ${body}`, heading });
+			}
+			continue;
+		}
+		const ul = line.match(/^[-*]\s+(.+)$/);
+		if (ul) {
+			flushPara();
+			const body = cleanInline(ul[1]);
+			if (body) blocks.push({ kind: 'item', text: body, display: `— ${body}`, heading });
+			continue;
+		}
+		para.push(line.replace(/^>\s*/, ''));
+	}
+	flushPara();
+	return blocks;
 }

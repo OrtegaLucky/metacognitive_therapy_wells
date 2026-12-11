@@ -1,6 +1,6 @@
 // Проверка нарезки для озвучки (src/lib/speech-parts.js, docs/voice/01-spec.md раздел 2.1).
 // Запуск: node scripts/speech-parts-test.mjs
-import { speechParts, FIRST_MAX, PART_MAX, nextLimit, softLimit } from '../src/lib/speech-parts.js';
+import { speechParts, speechBlocks, FIRST_MAX, PART_MAX, nextLimit, softLimit } from '../src/lib/speech-parts.js';
 
 let bad = 0;
 const fail = (what, info) => {
@@ -54,6 +54,17 @@ if (nums[0].includes('т.') && !nums[0].includes('на треть')) fail('со�
 check('переносы строк и двойные пробелы', 'Первая строка.\n\nВторая  строка с   пробелами.\nТретья!');
 if (speechParts('').length !== 0 || speechParts('   ').length !== 0) fail('пустой текст — без кусков');
 else console.log('  ✓ пустой текст — без кусков');
+
+const bl = speechBlocks([
+	{ kind: 'heading', text: 'Зачем этот этап', heading: 'Зачем этот этап' },
+	{ kind: 'text', text: 'Первый абзац с объяснением.', heading: 'Зачем этот этап' },
+	{ kind: 'item', num: 1, text: 'Первое. Откройте эксперименты.', display: '1. Откройте эксперименты.', heading: 'Зачем этот этап' },
+	{ kind: 'item', num: 2, text: 'Второе. Запустите таймер.', display: '2. Запустите таймер.', heading: 'Зачем этот этап' },
+	{ kind: 'heading', text: 'Что сделать', heading: 'Что сделать' }
+]);
+if (bl.length !== 5 || bl[0].pauseBeforeMs !== 0 || bl[1].pauseBeforeMs !== 450 || bl[2].display !== '1. Откройте эксперименты.' || bl[3].pauseBeforeMs !== 380 || bl[4].pauseBeforeMs !== 650) {
+	fail('структурированные блоки с паузами', JSON.stringify(bl));
+} else console.log('  ✓ структурированные блоки с паузами и заголовками');
 
 console.log(bad ? `ИТОГ: ошибок ${bad}` : 'ИТОГ: всё прошло');
 process.exit(bad ? 1 : 0);

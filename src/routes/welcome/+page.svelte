@@ -18,7 +18,7 @@
 		const id = ++runId;
 		const sp = readSpeaker();
 		try {
-			await voice.speakAll(data.recap, sp); // растущие куски по цепочке; «Остановить» обрывает её
+			await voice.speakAll(data.recap, sp, { title: 'С возвращением' });
 		} catch (e) {
 			readError = 'Не получилось озвучить: ' + (e?.message ?? e);
 		}

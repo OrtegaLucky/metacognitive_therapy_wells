@@ -4,9 +4,9 @@
 import { unlockAudio, ensureRunning } from '$lib/audio.js';
 import { createLipsync } from '$lib/lipsync.js';
 import { speech, speechSettings, registerActiveRateHandler } from '$lib/speech.svelte.js';
-import { speechParts, joinParagraphs } from '$lib/speech-parts.js';
+import { speechParts, speechBlocks, joinParagraphs } from '$lib/speech-parts.js';
 
-export { speechParts, joinParagraphs };
+export { speechParts, speechBlocks, joinParagraphs };
 
 /**
  * onLevel(level 0..1, shapes) — на каждом кадре речи (для аватара); после фразы — onLevel(0, null).
@@ -18,7 +18,7 @@ export { speechParts, joinParagraphs };
  */
 const MAX_CACHE = 30;
 
-export function createVoice({ onLevel: own, show = true, onStart, keep = false } = {}) {
+export function createVoice({ onLevel: own, show = true, compact = false, onStart, keep = false } = {}) {
 	let hideTimer = 0;
 	const onLevel = (v, sh) => {
 		own?.(v, sh);
@@ -34,7 +34,9 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 	let levelRaf = 0;
 	let activeAn = null;
 	let stopWait = null;
+	let resumeWait = null;
 	let rateRestart = null;
+	let pauseHandler = null;
 	const activeSources = new Set();
 	const timers = new Set();
 	const cache = new Map();
@@ -82,6 +84,9 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 	function halt() {
 		runId++;
 		rateRestart = null;
+		pauseHandler = null;
+		resumeWait?.();
+		resumeWait = null;
 		dropPlayback();
 		stopMeter();
 	}
@@ -140,12 +145,26 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 		return c.decodeAudioData(bytes.slice(0));
 	}
 
-	function announcePart(text, durationMs, part, myRun, skipMs = 0) {
+	function announcePart(text, durationMs, part, myRun, skipMs = 0, meta = {}) {
 		if (stopped || myRun !== runId) return;
 		onStart?.(text, durationMs, part);
 		if (show) {
 			clearTimeout(hideTimer);
-			Object.assign(speech, { active: true, text, start: performance.now() - skipMs, duration: durationMs, stop: () => api.stop() });
+			Object.assign(speech, {
+				active: true,
+				paused: false,
+				full: !compact,
+				title: meta.title ?? '',
+				heading: meta.heading ?? '',
+				kind: meta.kind ?? 'text',
+				index: meta.index ?? 0,
+				count: meta.count ?? 1,
+				text,
+				start: performance.now() - skipMs,
+				duration: durationMs,
+				stop: () => api.stop(),
+				togglePause: pauseHandler
+			});
 		}
 	}
 
@@ -205,21 +224,24 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 			}
 		},
 		/**
-		 * Произносит текст целиком: «растущие куски», следующий кусок заказывается, как только готов текущий,
-		 * заранее раскодируется и планируется встык по таймеру Web Audio (без пауз на стыках и мигания рта).
+		 * Произносит текст целиком (строку или массив структурированных блоков с заголовками/списками и паузами):
+		 * «растущие куски», следующий кусок заказывается, как только готов текущий,
+		 * заранее раскодируется и планируется встык по таймеру Web Audio (с паузами между разделами и абзацами).
 		 * Кусок не озвучился — один повтор, затем ошибка. Стоп/новый запуск обрывает висящие запросы.
 		 */
-		async speakAll(text, speaker) {
-			const parts = speechParts(text);
-			const full = parts.join(' ');
-			if (stopped || !parts.length) return { full };
+		async speakAll(input, speaker, opts = {}) {
+			const items = Array.isArray(input)
+				? speechBlocks(input)
+				: speechParts(input).map((p) => ({ text: p, display: p, kind: 'text', heading: '', pauseBeforeMs: 0 }));
+			const full = items.map((x) => x.display).join(' ');
+			if (stopped || !items.length) return { full };
 			halt();
 			const myRun = runId;
 			const offsets = [];
 			let at = 0;
-			for (const p of parts) {
+			for (const item of items) {
 				offsets.push(at);
-				at += p.length + 1;
+				at += item.display.length + 1;
 			}
 
 			let an = null;
@@ -231,34 +253,57 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 			let playingBaseRatio = 0;
 			let restartIdx = -1;
 			let restartRatio = 0;
+			let paused = false;
+
+			const capturePosition = () => {
+				const elapsed = playingDurMs > 0 ? (performance.now() - playingStartedAt) / playingDurMs : 0;
+				const ratio = Math.min(1, Math.max(0, playingBaseRatio + elapsed));
+				if (ratio >= 0.92 && playingIndex + 1 < items.length) return { idx: playingIndex + 1, ratio: 0 };
+				return { idx: playingIndex, ratio };
+			};
 
 			const onRateChange = () => {
 				if (stopped || myRun !== runId) return;
-				const elapsed = playingDurMs > 0 ? (performance.now() - playingStartedAt) / playingDurMs : 0;
-				const ratio = Math.min(1, Math.max(0, playingBaseRatio + elapsed));
-				if (ratio >= 0.92 && playingIndex + 1 < parts.length) {
-					restartIdx = playingIndex + 1;
-					restartRatio = 0;
-				} else {
-					restartIdx = playingIndex;
-					restartRatio = ratio;
-				}
+				if (paused) return; // на паузе позиция уже зафиксирована — новая скорость подхватится при продолжении
+				const pos = capturePosition();
+				restartIdx = pos.idx;
+				restartRatio = pos.ratio;
 				dropPlayback();
 			};
+			const onTogglePause = () => {
+				if (stopped || myRun !== runId) return;
+				if (!paused) {
+					paused = true;
+					const pos = capturePosition();
+					restartIdx = pos.idx;
+					restartRatio = pos.ratio;
+					dropPlayback();
+					stopMeter();
+					an = null;
+					if (show) speech.paused = true;
+				} else {
+					paused = false;
+					unlocked = unlockAudio(); // прямо в нажатии — чтобы iPhone не заблокировал звук после паузы
+					if (show) speech.paused = false;
+					resumeWait?.();
+					resumeWait = null;
+				}
+			};
 			rateRestart = onRateChange;
+			pauseHandler = onTogglePause;
 			registerActiveRateHandler(onRateChange);
 
 			try {
-				while (startFrom < parts.length && !stopped && myRun === runId) {
+				while (startFrom < items.length && !stopped && myRun === runId) {
 					const rate = speechSettings.rate;
 					const ac = new AbortController();
 					aborter = ac;
-					const isLive = () => !stopped && myRun === runId && restartIdx < 0;
+					const isLive = () => !stopped && myRun === runId && restartIdx < 0 && !paused;
 					const bufs = [];
 					const order = (i) => {
-						if (i >= parts.length || !isLive() || bufs[i]) return;
-						const bytes = load(parts[i], speaker, ac.signal, rate).catch((e) =>
-							isLive() ? load(parts[i], speaker, ac.signal, rate) : Promise.reject(e)
+						if (i >= items.length || !isLive() || bufs[i]) return;
+						const bytes = load(items[i].text, speaker, ac.signal, rate).catch((e) =>
+							isLive() ? load(items[i].text, speaker, ac.signal, rate) : Promise.reject(e)
 						);
 						bytes.then(
 							() => order(i + 1),
@@ -273,7 +318,7 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 					let nextTime = 0;
 					let lastEnded = null;
 					try {
-						for (let i = startFrom; i < parts.length; i++) {
+						for (let i = startFrom; i < items.length; i++) {
 							if (!isLive()) break;
 							order(i); // цепочка могла оборваться на ошибке — дозаказываем
 							const buf = await bufs[i];
@@ -282,8 +327,10 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 							if (!c || !isLive()) break;
 							if (!an) an = startMeter(c);
 							const now = c.currentTime;
-							const startAt = nextTime > now + 0.005 ? nextTime : now;
-							// При переключении скорости на лету начинаем с той же доли куска (минус 0,25 с, чтобы не резать слово)
+							const pauseSec = i > startFrom ? (items[i].pauseBeforeMs || 0) / 1000 : 0;
+							const target = nextTime > 0 ? nextTime + pauseSec : now;
+							const startAt = target > now + 0.005 ? target : now;
+							// При переключении скорости или продолжении после паузы начинаем с той же доли куска (минус 0,25 с)
 							const offsetSec = i === startFrom && startRatio > 0 ? Math.min(Math.max(0, buf.duration - 0.15), Math.max(0, startRatio * buf.duration - 0.25)) : 0;
 							const remainSec = Math.max(0.05, buf.duration - offsetSec);
 							const skipMs = offsetSec * 1000;
@@ -298,14 +345,21 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 									resolve();
 								};
 							});
-							const partMeta = { index: i, count: parts.length, offset: offsets[i], full, skipMs };
+							const item = items[i];
+							const partMeta = { index: i, count: items.length, offset: offsets[i], full, skipMs, kind: item.kind, heading: item.heading };
 							const markStart = () => {
 								if (!isLive()) return;
 								playingIndex = i;
 								playingStartedAt = performance.now();
 								playingDurMs = buf.duration * 1000;
 								playingBaseRatio = baseRatio;
-								announcePart(parts[i], buf.duration * 1000, partMeta, myRun, skipMs);
+								announcePart(item.display, buf.duration * 1000, partMeta, myRun, skipMs, {
+									title: opts.title ?? '',
+									heading: item.heading,
+									kind: item.kind,
+									index: i,
+									count: items.length
+								});
 							};
 							const delayMs = Math.max(0, (startAt - now) * 1000);
 							if (delayMs < 15) markStart();
@@ -321,7 +375,10 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 						}
 						if (lastEnded && isLive()) await Promise.race([lastEnded, waitAbort]);
 					} catch (e) {
-						if (restartIdx < 0 && myRun === runId && !stopped && e?.name !== 'AbortError') throw e;
+						if (restartIdx < 0 && !paused && myRun === runId && !stopped && e?.name !== 'AbortError') throw e;
+					}
+					if (paused && !stopped && myRun === runId) {
+						await new Promise((r) => (resumeWait = r));
 					}
 					if (restartIdx >= 0 && !stopped && myRun === runId) {
 						startFrom = restartIdx;
@@ -335,12 +392,18 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 					rateRestart = null;
 					registerActiveRateHandler(null);
 				}
+				if (pauseHandler === onTogglePause) pauseHandler = null;
 				if (myRun === runId) {
 					clearTimers();
 					stopWait = null;
+					resumeWait = null;
 					aborter = null;
 					stopMeter();
-					if (show && !keep && !stopped) hideTimer = setTimeout(() => (speech.active = false), 700);
+					if (show) {
+						speech.paused = false;
+						speech.togglePause = null;
+						if (!keep && !stopped) hideTimer = setTimeout(() => (speech.active = false), 700);
+					}
 				}
 			}
 			return { full };
@@ -375,6 +438,8 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 			if (show) {
 				clearTimeout(hideTimer);
 				speech.active = false;
+				speech.paused = false;
+				speech.togglePause = null;
 			}
 		}
 	};

@@ -29,7 +29,7 @@
 	let left = $state(0);
 	let releaseSec = $state(0);
 	let runId = 0;
-	const voice = createVoice();
+	const voice = createVoice({ compact: true });
 	const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 	async function speak(text) {

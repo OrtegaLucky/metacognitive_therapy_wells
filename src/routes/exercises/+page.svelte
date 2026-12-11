@@ -48,7 +48,7 @@
 	let usedMin = $state(1);
 	let runId = 0;
 	let timer;
-	const voice = createVoice({ keep: true }); // лицо висит всё упражнение, а не грузится на каждое слово
+	const voice = createVoice({ keep: true, compact: true }); // компактная панель до перехода на шаг 6.2
 
 	const left = $derived(Math.max(0, minutes * 60 - Math.floor((nowMs - startedAt) / 1000)));
 	const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;

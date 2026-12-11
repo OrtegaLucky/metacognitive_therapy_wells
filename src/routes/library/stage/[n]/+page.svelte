@@ -1,7 +1,7 @@
 <script>
 	// Этап в Библиотеке. «Послушать» — голос с лицом и субтитрами (общая панель SpeechOverlay).
 	import { onDestroy } from 'svelte';
-	import { createVoice, readSpeaker, joinParagraphs } from '$lib/speak.js';
+	import { createVoice, readSpeaker } from '$lib/speak.js';
 	import Icon from '$lib/Icon.svelte';
 
 	let { data } = $props();
@@ -18,8 +18,8 @@
 		const id = ++runId;
 		const sp = readSpeaker();
 		try {
-			// Абзацы — одним текстом через нарезку: первый кусок короткий, звучит почти сразу (docs/voice)
-			await voice.speakAll(joinParagraphs(data.speech), sp);
+			// Структурированные блоки (заголовки, абзацы, списки) с паузами и полноэкранным показом субтитров
+			await voice.speakAll(data.speech, sp, { title: `Этап ${data.n}` });
 		} catch (e) {
 			readError = 'Не получилось озвучить: ' + (e?.message ?? e);
 		}

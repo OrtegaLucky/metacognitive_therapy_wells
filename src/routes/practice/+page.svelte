@@ -17,9 +17,8 @@
 	};
 </script>
 
-<p class="small"><a href="/settings">← Настройки</a></p>
-<h1>Практика №{data.run.number}{data.run.current ? '' : ' (завершена)'}</h1>
-<p class="muted">
+<h2 style="margin-top: 4px">Практика №{data.run.number}{data.run.current ? '' : ' (завершена)'}</h2>
+<p class="muted small" style="margin-top: 0">
 	{fmtDate(data.run.started_at)}{data.run.ended_at ? ` — ${fmtDate(data.run.ended_at)}` : ' — сейчас'} · дней: {data.days} · этап {data.stage} из 11
 </p>
 
@@ -30,7 +29,7 @@
 	<div><b>{data.chain.totals.scales}</b><span>GAD-7</span></div>
 </div>
 
-<details class="card">
+<details class="card" open>
 	<summary><b>Маршрут курса</b> <span class="small muted">· 11 этапов</span></summary>
 	<ol class="route">
 		{#each data.route as r}
@@ -39,8 +38,9 @@
 	</ol>
 </details>
 
-{#each data.chain.stages as s, i}
-	<details class="card" open={i === data.chain.stages.length - 1}>
+<p class="small muted" style="margin: 18px 0 6px">История по этапам</p>
+{#each data.chain.stages as s}
+	<details class="card">
 		<summary><b>{s.title}</b> <span class="small muted">· с {fmtDate(s.started_at)} · событий: {s.events.length}</span></summary>
 		{#if !s.events.length}<p class="small muted">Пока ничего.</p>{/if}
 		{#each byDay(s.events) as d}

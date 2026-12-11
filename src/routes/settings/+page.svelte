@@ -44,14 +44,12 @@
 	}
 </script>
 
-<h1>Настройки</h1>
-
 <div class="card">
 	<h2 style="margin-top: 0">Текущая практика №{data.practice.number}</h2>
 	<p style="margin: 0">
 		Начата {fmtDate(data.practice.started_at)} · день {data.practice.days} · этап {data.practice.stage} из 11
 	</p>
-	<p><a class="btn secondary" href="/practice">Вся цепочка: что сделано ›</a></p>
+	<p><a class="btn secondary" href="/practice">Маршрут и история практики ›</a></p>
 	{#if data.practice.past}<p class="small muted">Прошлых практик: {data.practice.past} — их цепочки там же, внизу.</p>{/if}
 
 	<details>
@@ -91,9 +89,9 @@
 	<noscript><p><button type="submit">Сохранить</button></p></noscript>
 </form>
 
-<div class="card" id="notes">
-	<h2 style="margin-top: 0">Заметки «Неудобно»</h2>
-	<p class="small muted">То, что вы записали кнопкой в правом верхнем углу любого экрана.</p>
+<details class="card fold" id="notes">
+	<summary><b>Заметки «Неудобно»</b> <span class="small muted">· {data.notes.length}</span></summary>
+	<p class="small muted" style="margin-top: 10px">То, что вы записали кнопкой в правом верхнем углу любого экрана.</p>
 	{#if data.notes.length}
 		{#each data.notes as n}
 			<div class="note">
@@ -105,7 +103,7 @@
 	{:else}
 		<p class="small muted">Пока заметок нет.</p>
 	{/if}
-</div>
+</details>
 
 <a class="card rem" href="/settings/reminders">
 	<b>Напоминания ›</b>
@@ -139,9 +137,9 @@
 	{/if}
 </div>
 
-<div class="card" id="stress">
-	<h2 style="margin-top: 0">Ударения в озвучке</h2>
-	<p class="small muted">Если голос ставит ударение неверно, запишите слово с заглавной ударной буквой — «замОк». Дальше оно всегда будет звучать так.</p>
+<details class="card fold" id="stress" open={Boolean(form?.stressError || form?.stressAdded)}>
+	<summary><b>Ударения в озвучке</b> <span class="small muted">· {data.stress.length}</span></summary>
+	<p class="small muted" style="margin-top: 10px">Если голос ставит ударение неверно, запишите слово с заглавной ударной буквой — «замОк». Дальше оно всегда будет звучать так.</p>
 	<form method="POST" action="?/stressAdd" class="stress-add">
 		<input name="word" type="text" placeholder="замОк" autocomplete="off" autocapitalize="off" spellcheck="false" data-novoice="1" aria-label="Слово с ударением" />
 		<button type="submit">Добавить</button>
@@ -158,28 +156,33 @@
 			{/each}
 		</ul>
 	{/if}
-</div>
+</details>
 
-<form method="POST" action="?/save" class="card">
-	<label for="c">Telegram chat id</label>
-	<input id="c" name="telegram_chat_id" type="text" inputmode="numeric" data-novoice="1" value={data.profile.telegram_chat_id ?? ''} />
-	<p class="small muted">Чтобы бот мог написать, откройте его в Telegram и нажмите «Start».</p>
-	{#if form?.error}<p class="error">{form.error}</p>{/if}
-	<p><button type="submit">Сохранить</button></p>
-	{#if form?.saved}<p class="done">Сохранено.</p>{/if}
-</form>
-
-<form method="POST" action="?/telegram" class="card">
-	<p style="margin-top: 0"><b>Проверка бота</b></p>
-	{#if data.botReady}
-		<p class="small muted">Бот подключён. Проверьте, что сообщение доходит.</p>
-		<button type="submit" class="secondary">Отправить проверочное сообщение</button>
-	{:else}
-		<p class="small muted">Токен бота на сервере ещё не записан.</p>
-	{/if}
-	{#if form?.tgOk}<p class="done">Отправлено — проверьте Telegram.</p>{/if}
-	{#if form?.tgError}<p class="error">{form.tgError}</p>{/if}
-</form>
+<details class="card fold" id="telegram" open={Boolean(form?.error || form?.saved || form?.tgOk || form?.tgError || !data.profile.telegram_chat_id)}>
+	<summary>
+		<b>Telegram</b>
+		<span class="small muted">· {data.botReady && data.profile.telegram_chat_id ? 'подключён' : 'не настроен'}</span>
+	</summary>
+	<form method="POST" action="?/save" style="margin-top: 10px">
+		<label for="c" style="margin-top: 0">Telegram chat id</label>
+		<input id="c" name="telegram_chat_id" type="text" inputmode="numeric" data-novoice="1" value={data.profile.telegram_chat_id ?? ''} />
+		<p class="small muted">Чтобы бот мог написать, откройте его в Telegram и нажмите «Start».</p>
+		{#if form?.error}<p class="error">{form.error}</p>{/if}
+		<p><button type="submit">Сохранить</button></p>
+		{#if form?.saved}<p class="done">Сохранено.</p>{/if}
+	</form>
+	<form method="POST" action="?/telegram" class="tg-check">
+		<p style="margin-top: 0"><b>Проверка бота</b></p>
+		{#if data.botReady}
+			<p class="small muted">Бот подключён. Проверьте, что сообщение доходит.</p>
+			<button type="submit" class="secondary">Отправить проверочное сообщение</button>
+		{:else}
+			<p class="small muted">Токен бота на сервере ещё не записан.</p>
+		{/if}
+		{#if form?.tgOk}<p class="done">Отправлено — проверьте Telegram.</p>{/if}
+		{#if form?.tgError}<p class="error">{form.tgError}</p>{/if}
+	</form>
+</details>
 
 <style>
 	.themes {
@@ -272,5 +275,13 @@
 	}
 	.note p {
 		margin: 2px 0;
+	}
+	.fold summary {
+		cursor: pointer;
+	}
+	.tg-check {
+		margin-top: 14px;
+		padding-top: 14px;
+		border-top: 1px solid var(--line);
 	}
 </style>

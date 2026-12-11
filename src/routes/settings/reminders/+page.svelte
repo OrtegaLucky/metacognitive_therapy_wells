@@ -24,6 +24,8 @@
 	const days = $derived(r ? r.days.split('') : []);
 	const preview = $derived(r ? describe({ ...r, times: r.times.filter(Boolean) }) : '');
 	const savedId = $derived(Number($page.url.searchParams.get('saved')) || null);
+	const currentGroups = $derived(data.groups.filter((g) => g.from <= data.stage));
+	const futureGroups = $derived(data.groups.filter((g) => g.from > data.stage));
 
 	function setPeriod(p) {
 		const keepTimes = r.times.filter(Boolean);
@@ -40,8 +42,6 @@
 	}
 </script>
 
-<p class="small"><a href="/settings">← Настройки</a></p>
-<h1>Напоминания</h1>
 {#if !data.botReady || !data.chatSet}
 	<p class="error small">Telegram ещё не подключён — заполните chat id в <a href="/settings">настройках</a>.</p>
 {/if}
@@ -134,13 +134,12 @@
 	</p>
 	<p><a class="btn big" href="?new">+ Новое напоминание</a></p>
 
-	{#each data.groups as g (g.id)}
+	{#each currentGroups as g (g.id)}
 		<div class="card group">
 			<div class="ghead">
 				<h2>{g.label}</h2>
 				<a class="small" style="white-space: nowrap" href="?new={g.id}">+ правило</a>
 			</div>
-			{#if g.from > data.stage}<p class="small muted" style="margin: 0">Начнёт приходить с этапа {g.from}.</p>{/if}
 			{#if !g.rules.length}<p class="small muted">Напоминаний нет.</p>{/if}
 			{#each g.rules as rule (rule.id)}
 				<div class="rule" class:off={!rule.enabled} class:just={savedId === rule.id}>
@@ -160,6 +159,38 @@
 			{/each}
 		</div>
 	{/each}
+
+	{#if futureGroups.length}
+		<details class="future">
+			<summary class="small muted">Напоминания будущих этапов · {futureGroups.length}</summary>
+			{#each futureGroups as g (g.id)}
+				<div class="card group">
+					<div class="ghead">
+						<h2>{g.label}</h2>
+						<a class="small" style="white-space: nowrap" href="?new={g.id}">+ правило</a>
+					</div>
+					<p class="small muted" style="margin: 0">Начнёт приходить с этапа {g.from}.</p>
+					{#if !g.rules.length}<p class="small muted">Напоминаний нет.</p>{/if}
+					{#each g.rules as rule (rule.id)}
+						<div class="rule" class:off={!rule.enabled} class:just={savedId === rule.id}>
+							<span class="what">{rule.summary}{#if rule.skip_if_done}<small> · не напомнит, если уже сделано</small>{/if}</span>
+							<div class="acts">
+								<form method="POST" action="?/toggle" use:enhance>
+									<input type="hidden" name="id" value={rule.id} />
+									<button type="submit" class="link small">{rule.enabled ? 'выключить' : 'включить'}</button>
+								</form>
+								<a class="small" href="?edit={rule.id}">изменить</a>
+								<form method="POST" action="?/delete" use:enhance onsubmit={(e) => confirm('Удалить это напоминание?') || e.preventDefault()}>
+									<input type="hidden" name="id" value={rule.id} />
+									<button type="submit" class="link small">удалить</button>
+								</form>
+							</div>
+						</div>
+					{/each}
+				</div>
+			{/each}
+		</details>
+	{/if}
 {/if}
 
 <style>
@@ -269,5 +300,11 @@
 	}
 	.acts form {
 		margin: 0;
+	}
+	.future {
+		margin-top: 14px;
+	}
+	.future summary {
+		cursor: pointer;
 	}
 </style>

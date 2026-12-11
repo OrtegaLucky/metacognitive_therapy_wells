@@ -22,8 +22,15 @@
 		<a href="/settings" class="gear" aria-label="Настройки"><Icon name="settings" size={24} /></a>
 	</div>
 
-	<a class="card stage" href="/stage">
-		<div class="muted small">Этап {data.n} · {data.title} · день {data.day} из {data.duration}</div>
+	<div class="card stage-card" id="transition">
+		<div class="stage-top">
+			<div class="grow">
+				<div class="st-title">Этап {data.n} · {data.title}</div>
+				<div class="muted small">день {data.day} из {data.duration}</div>
+			</div>
+			<a class="stage-link small" href="/stage">Мой этап ›</a>
+		</div>
+
 		{#if data.tasks.hasRule}
 			<div class="lbl">Практика {data.tasks.practiceDone} из {data.tasks.practiceTotal}</div>
 			<span class="track"><span style="width: {grow ? pct(data.tasks.practiceDone, data.tasks.practiceTotal) : 0}%"></span></span>
@@ -32,23 +39,25 @@
 				<span class="track"><span style="width: {grow ? pct(data.tasks.finishDone, data.tasks.finishTotal) : 0}%"></span></span>
 			{/if}
 		{:else}
-			<p class="small" style="margin: 6px 0 0">Поддержка: итог раз в неделю.</p>
+			<p class="small" style="margin: 8px 0 0">Поддержка: итог раз в неделю.</p>
 		{/if}
-	</a>
 
-	{#if data.tr.hasRule}
-		<div class="card" id="transition">
-			<div class="sec">Переход на этап {data.tr.next.n}{data.tr.next.title ? ` · ${data.tr.next.title}` : ''}</div>
-			<ul class="conds">
-				{#each data.tr.items as it}
-					<li><Icon name={it.done ? 'circle-check' : 'circle'} size={18} style="color: {it.done ? 'var(--accent)' : 'var(--icon)'}" /><span class:muted={it.done}>{it.label}</span></li>
-				{/each}
-			</ul>
-			<p class="small todo"><b>{data.tr.todo.title}</b>{#if data.tr.todo.text}<br /><span class="muted">{data.tr.todo.text}</span>{/if}</p>
-			{#if data.tr.todo.href && data.tr.todo.button}<a class="btn" href={data.tr.todo.href}>{data.tr.todo.button}</a>{/if}
-			<p class="small muted ask">Можно спросить и у модели: в <a href="/daily">дейли</a> — «когда переход?» или «чего не хватает?».</p>
-		</div>
-	{/if}
+		{#if data.tr.hasRule}
+			<details class="tr-details">
+				<summary class="tr-sum">
+					<span>Переход на этап {data.tr.next.n}{data.tr.next.title ? ` · ${data.tr.next.title}` : ''}</span>
+				</summary>
+				<ul class="conds">
+					{#each data.tr.items as it}
+						<li><Icon name={it.done ? 'circle-check' : 'circle'} size={18} style="color: {it.done ? 'var(--accent)' : 'var(--icon)'}" /><span class:muted={it.done}>{it.label}</span></li>
+					{/each}
+				</ul>
+				<p class="small todo"><b>{data.tr.todo.title}</b>{#if data.tr.todo.text}<br /><span class="muted">{data.tr.todo.text}</span>{/if}</p>
+				{#if data.tr.todo.href && data.tr.todo.button}<a class="btn" href={data.tr.todo.href}>{data.tr.todo.button}</a>{/if}
+				<p class="small muted ask">Можно спросить и у модели в <a href="/daily">дейли</a>.</p>
+			</details>
+		{/if}
+	</div>
 
 	<div class="card">
 		<div class="sec">Сдвиги</div>
@@ -120,10 +129,31 @@
 		padding: 8px;
 		margin-top: 8px;
 	}
-	.stage {
-		display: block;
-		color: var(--text);
+	.stage-top {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 10px;
+	}
+	.st-title {
+		font-size: 18px;
+		font-weight: 500;
+		margin-top: 2px;
+	}
+	.stage-link {
+		white-space: nowrap;
 		text-decoration: none;
+		padding-top: 2px;
+	}
+	.tr-details {
+		margin-top: 14px;
+		padding-top: 12px;
+		border-top: 1px solid var(--line);
+	}
+	.tr-sum {
+		cursor: pointer;
+		font-size: 14px;
+		color: var(--muted);
 	}
 	.lbl {
 		margin-top: 12px;

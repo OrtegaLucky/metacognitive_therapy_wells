@@ -5,12 +5,16 @@
 	let { data } = $props();
 	let open = $state(null); // id раскрытого механизма
 	let allStages = $state(false);
+	let allMechanics = $state(false);
 	const HOW = [
 		{ href: '/exercises', icon: 'headphones', title: 'Упражнение внимания', text: '10–12 минут со звуками' },
 		{ href: '/experiments', icon: 'flask', title: 'Эксперименты', text: 'проверить убеждение на деле' },
 		{ href: '/problem', icon: 'bulb', title: 'Решение или беспокойство?', text: 'когда накатила мысль' }
 	];
 	const shown = $derived(allStages ? data.stages : data.stages.filter((s) => s.n !== data.n));
+	const curMechanics = $derived(data.mechanics.filter((m) => m.from <= data.n || m.count > 0));
+	const futureMechanics = $derived(data.mechanics.filter((m) => m.from > data.n && !m.count));
+	const shownMechanics = $derived(allMechanics ? data.mechanics : curMechanics);
 </script>
 
 <div class="appear">
@@ -39,7 +43,7 @@
 
 	<div class="card list">
 		<div class="sec">Как это устроено</div>
-		{#each data.mechanics as m}
+		{#each shownMechanics as m}
 			<button type="button" class="rowlink btnrow" onclick={() => (open = open === m.id ? null : m.id)} aria-expanded={open === m.id}>
 				<span class="grow">
 					<span class="mt" class:later={m.from > data.n}>{m.title}</span>
@@ -57,6 +61,11 @@
 				</div>
 			</div>
 		{/each}
+		{#if !allMechanics && futureMechanics.length}
+			<button type="button" class="link small more" onclick={() => (allMechanics = true)}>
+				показать следующие этапы · {futureMechanics.length}
+			</button>
+		{/if}
 	</div>
 
 	<div class="card list">

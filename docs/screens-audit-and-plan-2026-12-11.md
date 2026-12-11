@@ -150,3 +150,8 @@ date-update: 2026-12-11 12:29
 date-update: 2026-12-11 12:32
 Шаг 6.4 (режим чтения/правки для /plan и /formulation, пошаговый GAD-7 через общий компонент Gad7Steps.svelte, чистка дублей на /stage) выполнен и выложен на сервер.
 ---
+
+---
+date-update: 2026-12-11 12:48
+Шаг 6.5 (общая чистка /, /path, /library, /beliefs, /diary, /problem, /practice, /settings и /settings/reminders) выполнен и выложен на сервер.
+---

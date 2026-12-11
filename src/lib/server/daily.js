@@ -117,8 +117,54 @@ function dailyData(kind) {
 	if (enabled.includes('problem')) practice.push('«решение или беспокойство?» — когда накатит тревожная мысль');
 	out.push(practice.length ? 'Ежедневная практика этапа:\n' + practice.map((x) => '- ' + x).join('\n') : 'Ежедневной практики на этом этапе ещё нет — задания этапа делаются один раз.');
 
-	const exps = db.prepare('SELECT kind, prediction FROM experiments WHERE completed_at IS NULL AND created_at >= ?').all(p.started_at);
-	if (exps.length) out.push('Идут эксперименты:\n' + exps.map((e) => `- ${EXPERIMENT_KINDS[e.kind]?.label ?? e.kind}: прогноз «${cut(e.prediction, 200)}»`).join('\n'));
+	// Смысл экспериментов текущего этапа — чтобы модель могла опираться на них в утреннем и вечернем разборе
+	const stageExps = (st?.experiments_enabled ?? []).map((id) => EXPERIMENT_KINDS[id]).filter(Boolean);
+	if (stageExps.length) {
+		out.push(
+			'Эксперимент этапа и его смысл:\n' +
+				stageExps.map((k) => `- «${k.label}»: ${k.purpose}`).join('\n')
+		);
+	}
+
+	const exps = db
+		.prepare(
+			`SELECT e.kind, e.prediction, b.text AS belief_text FROM experiments e
+			 LEFT JOIN beliefs b ON b.id = e.belief_id
+			 WHERE e.completed_at IS NULL AND e.created_at >= ?`
+		)
+		.all(runStart());
+	if (exps.length) {
+		out.push(
+			'Идут эксперименты:\n' +
+				exps
+					.map((e) => {
+						const info = EXPERIMENT_KINDS[e.kind];
+						return `- ${info?.label ?? e.kind}${e.belief_text ? ` (убеждение: «${cut(e.belief_text, 120)}»)` : ''}: прогноз «${cut(e.prediction, 200)}»${info?.purpose ? `. Смысл: ${info.purpose}` : ''}`;
+					})
+					.join('\n')
+		);
+	}
+
+	const doneExps = db
+		.prepare(
+			`SELECT e.kind, e.prediction, e.what_happened, e.conclusion, e.belief_before_percent, e.belief_after_percent, e.completed_at, b.text AS belief_text
+			 FROM experiments e LEFT JOIN beliefs b ON b.id = e.belief_id
+			 WHERE e.completed_at IS NOT NULL AND e.completed_at >= ?
+			 ORDER BY e.completed_at DESC LIMIT 3`
+		)
+		.all(dayStart(shiftDay(today, -3)));
+	if (doneExps.length) {
+		out.push(
+			'Недавно завершённые эксперименты:\n' +
+				doneExps
+					.map((e) => {
+						const info = EXPERIMENT_KINDS[e.kind];
+						const shift = e.belief_before_percent != null && e.belief_after_percent != null ? ` (вера: ${e.belief_before_percent}% → ${e.belief_after_percent}%)` : '';
+						return `- ${info?.label ?? e.kind}${e.belief_text ? ` («${cut(e.belief_text, 100)}»)` : ''}: прогноз «${cut(e.prediction, 140)}», на самом деле «${cut(e.what_happened, 180)}», вывод «${cut(e.conclusion, 180)}»${shift}`;
+					})
+					.join('\n')
+		);
+	}
 
 	const QA = { yes: 'да', no: 'нет', unsure: 'не знаю' };
 	const qcheckText = (p) => (p.qcheck ? ` (сразу после отметки, на вопрос дня: ${QA[p.qcheck.a] ?? '?'})` : '');

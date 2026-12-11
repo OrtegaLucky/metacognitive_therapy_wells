@@ -1,41 +1,12 @@
 <script>
-	import { onDestroy } from 'svelte';
 	import { fmtDate } from '$lib/labels.js';
 	import { EXPERIMENT_KINDS } from '$lib/experiments.js';
-	import { createVoice, readSpeaker } from '$lib/speak.js';
 
 	let { data, form } = $props();
 	const n = $derived(data.profile.current_stage);
 	const b = $derived(data.blocks);
 	const items = $derived(data.unlock.items ?? []);
 	const doneCount = $derived(items.filter((i) => i.done).length);
-
-	// Озвучка описания этапа: растущие куски по цепочке (speak.js → speakAll)
-	const voice = createVoice();
-	let reading = $state(false);
-	let readError = $state('');
-	let runId = 0;
-	async function read() {
-		if (reading) return stopRead();
-		voice.unlock(); // по нажатию — иначе iPhone не даст звук
-		readError = '';
-		reading = true;
-		const id = ++runId;
-		const sp = readSpeaker();
-		try {
-			// Структурированные блоки (заголовки, абзацы, списки) с паузами и полноэкранным показом субтитров
-			await voice.speakAll(data.speech, sp, { title: `Этап ${n}` });
-		} catch (e) {
-			readError = 'Не получилось озвучить: ' + (e?.message ?? e);
-		}
-		if (id === runId) reading = false;
-	}
-	function stopRead() {
-		runId++;
-		voice.stop();
-		reading = false;
-	}
-	onDestroy(stopRead);
 </script>
 
 <p class="muted small" style="margin-bottom: 0">
@@ -43,24 +14,14 @@
 </p>
 <h1>{data.stage?.title ?? 'Этап'}</h1>
 
-<!-- О чём этап -->
+<!-- О чём этап: цель и ссылка на текст/озвучку в библиотеке -->
 <section class="card">
 	<h2 class="block">О чём этап</h2>
 	{#if data.stage?.goal}<p style="margin-top: 0">{data.stage.goal}</p>{/if}
 	{#if data.stage?.outcome}<p><b>К чему прийти:</b> {data.stage.outcome}</p>{/if}
-	<div class="row">
-		{#if data.speech.length}
-			<button type="button" class="secondary" onclick={read}>{reading ? '■ Остановить' : '▶ Послушать'}</button>
-		{/if}
-	</div>
-	{#if readError}<p class="error small">{readError}</p>{/if}
-	{#if data.html}
-		<details>
-			<summary>Читать полностью</summary>
-			<!-- Тексты этапов — свои файлы из content/, не пользовательский ввод -->
-			<div class="text">{@html data.html}</div>
-		</details>
-	{/if}
+	<p style="margin-bottom: 0">
+		<a class="btn secondary" href="/library/stage/{n}">Послушать и почитать об этапе ›</a>
+	</p>
 </section>
 
 <!-- Задания этапа: условия перехода с галочками; как делать — подсказки ниже -->
@@ -117,7 +78,7 @@
 			{/if}
 		</div>
 	{:else if items.some((i) => i.link === '/review') || data.isLast}
-		<p style="margin-top: 0"><a class="btn" href="/review">{data.isLast ? 'Разбор недели' : 'Разбор этапа с моделью'}</a></p>
+		<p style="margin-top: 0"><a class="btn" href={data.isLast ? '/review' : '/finish'}>{data.isLast ? 'Разбор недели' : 'Подвести итог этапа'}</a></p>
 	{/if}
 	{#if !data.isLast}
 		<p class="small" style="margin-bottom: 0">
@@ -148,7 +109,7 @@
 	</section>
 {/if}
 
-<p class="small"><a href="/practice">Весь маршрут курса и история — в «Вся цепочка практики» ›</a></p>
+<p class="small"><a href="/practice">Весь маршрут курса и история — в «Маршруте» ›</a></p>
 
 <style>
 	.block {
@@ -221,8 +182,5 @@
 		border-radius: 10px;
 		padding: 8px 12px;
 		margin: 0 0 10px;
-	}
-	.text {
-		margin-top: 8px;
 	}
 </style>

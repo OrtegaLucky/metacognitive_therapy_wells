@@ -1,9 +1,9 @@
-// Экран «Мой этап»: о чём этап, задания (условия перехода), разбор, переход. Маршрут курса и история — в «Вся цепочка».
+// Экран «Мой этап»: о чём этап, задания (условия перехода), разбор, переход. Полный текст и озвучка — в «Библиотеке», маршрут курса — в «Маршруте».
 import { daysSinceReview } from '$lib/server/review.js';
 import { fail, redirect } from '@sveltejs/kit';
 import { getDb } from '$lib/server/db.js';
-import { getStage, getStageHtml, getStages, stageSpeech as speechParts } from '$lib/server/content.js';
-import { getProfile, checkUnlock, advanceStage, stageStartedAt, daysSince, LAST_STAGE, stageDays } from '$lib/server/stages.js';
+import { getStage, getStages } from '$lib/server/content.js';
+import { getProfile, checkUnlock, advanceStage, stageStartedAt, LAST_STAGE, stageDays } from '$lib/server/stages.js';
 import { stageBlocks } from '$lib/program.js';
 
 export function load() {
@@ -18,8 +18,6 @@ export function load() {
 	return {
 		profile,
 		stage: getStage(n),
-		html: getStageHtml(n),
-		speech: speechParts(n),
 		days: stageDays(n),
 		blocks: stageBlocks(n, getStages()),
 		expDone,

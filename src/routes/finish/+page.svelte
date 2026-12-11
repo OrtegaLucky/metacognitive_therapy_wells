@@ -1,28 +1,15 @@
 <script>
 	// Итог этапа — docs/ux/04-design.md, раздел 13. Сценарий без вкладок: ✕ вверху, полоска шагов, один шаг на экран.
-	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import Icon from '$lib/Icon.svelte';
 	import Ring from '$lib/Ring.svelte';
+	import Gad7Steps from '$lib/Gad7Steps.svelte';
 
 	let { data, form } = $props();
 
 	const NAMES = { summary: 'Что получилось', gad7: 'Самочувствие', rerating: 'Убеждения', review: 'Разбор' };
 	const idx = $derived(data.screen === 'ready' ? data.steps.length : Math.max(0, data.steps.indexOf(data.screen)));
 	const label = $derived(data.screen === 'ready' ? 'Готово' : data.screen === 'practice' ? 'Практика' : NAMES[data.screen]);
-
-	// GAD-7: один вопрос на экран
-	let q = $state(0);
-	let answers = $state([]);
-	let gadForm = $state();
-	async function answer(v) {
-		answers[q] = v;
-		if (q < data.questions.length - 1) q++;
-		else {
-			await tick();
-			gadForm?.requestSubmit();
-		}
-	}
 
 	// Переоценка: ползунки начинаются с последней оценки (без bind:value — он затёр бы её серединой шкалы)
 	let rates = $state({});
@@ -75,21 +62,7 @@
 		</form>
 	</div>
 {:else if data.screen === 'gad7'}
-	<form method="POST" action="?/gad" bind:this={gadForm} use:enhance={busyEnhance}>
-		{#each answers as a, i}<input type="hidden" name="q{i}" value={a} />{/each}
-		{#key q}
-			<div class="appear">
-				<div class="muted small" style="margin-top: 8px">Вопрос {q + 1} из {data.questions.length} · за последние 2 недели</div>
-				<div class="qq">{data.questions[q]}</div>
-				<div class="opts">
-					{#each data.options as o, v}
-						<button type="button" class="big secondary opt" class:sel={answers[q] === v} onclick={() => answer(v)}>{o}</button>
-					{/each}
-				</div>
-				{#if q > 0}<button type="button" class="link small back" onclick={() => q--}><Icon name="chevron-left" size={18} />назад</button>{/if}
-			</div>
-		{/key}
-	</form>
+	<Gad7Steps action="?/gad" questions={data.questions} options={data.options} />
 {:else if data.screen === 'rerating'}
 	<form method="POST" action="?/rate" use:enhance={busyEnhance} class="appear">
 		<div class="scn-title">Насколько вы сейчас в это верите?</div>
@@ -172,31 +145,6 @@
 	}
 	.days span.on {
 		background: var(--accent);
-	}
-	.qq {
-		font-size: 21px;
-		font-weight: 500;
-		line-height: 1.4;
-		margin: 14px 0 22px;
-		min-height: 88px;
-	}
-	.opts {
-		display: grid;
-		gap: 12px;
-	}
-	.opt {
-		color: var(--text);
-		font-weight: 400;
-	}
-	.opt.sel {
-		border-color: var(--accent);
-		color: var(--accent);
-	}
-	.back {
-		margin-top: 18px;
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
 	}
 	.bt {
 		font-size: 17px;

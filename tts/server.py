@@ -21,7 +21,13 @@ try:
 except ImportError:
     lameenc = None
 
+try:
+    from ruaccent import RUAccent
+except ImportError:
+    RUAccent = None
+
 MODEL_PATH = os.environ.get("TTS_MODEL", "/opt/mct/tts-models/v5_6_ru.pt")
+ACCENT_DIR = os.environ.get("TTS_ACCENT_DIR", "/opt/mct/tts-models/ruaccent")
 HOST = os.environ.get("TTS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("TTS_PORT", "3011"))
 SAMPLE_RATE = 24000
@@ -35,7 +41,20 @@ model = torch.package.PackageImporter(MODEL_PATH).load_pickle("tts_models", "mod
 model.to(torch.device("cpu"))
 SPEAKERS = [s for s in model.speakers if s != "random"]
 AUDIO_FORMAT = "mp3" if USE_MP3 else "wav"
-print(f"[tts] модель загружена за {time.time() - _t:.1f} с, формат: {AUDIO_FORMAT}, голоса: {', '.join(SPEAKERS)}", flush=True)
+
+accentizer = None
+if RUAccent is not None and os.path.isdir(ACCENT_DIR) and os.environ.get("TTS_ACCENT", "1") != "0":
+    try:
+        _ta = time.time()
+        _a = RUAccent()
+        _a.load(omograph_model_size="turbo3.1", use_dictionary=True, tiny_mode=True, workdir=ACCENT_DIR)
+        accentizer = _a
+        print(f"[tts] ruaccent (turbo3.1 tiny) загружен за {time.time() - _ta:.1f} с", flush=True)
+    except Exception as e:
+        print(f"[tts] ruaccent не загрузился ({type(e).__name__}: {e}), работаю без него", flush=True)
+
+ACCENT_MODE = "ruaccent" if accentizer is not None else "silero"
+print(f"[tts] модель загружена за {time.time() - _t:.1f} с, формат: {AUDIO_FORMAT}, ударения: {ACCENT_MODE}, голоса: {', '.join(SPEAKERS)}", flush=True)
 
 _lock = threading.Lock()  # модель не рассчитана на параллельные вызовы
 
@@ -73,6 +92,31 @@ def encode_mp3(pcm):
     return bytes(enc.encode(pcm) + enc.flush())
 
 
+_MANUAL_WORD_RE = re.compile(r"[а-яА-ЯёЁ]*\+[а-яА-ЯёЁ]+")
+
+
+def apply_accent(text):
+    """Ставит ударения через RUAccent, сохраняя приоритет ручных '+' из пользовательского словаря."""
+    if accentizer is None:
+        return text
+    manual = {}
+    for m in _MANUAL_WORD_RE.finditer(text):
+        w = m.group(0)
+        manual[w.replace("+", "").lower()] = w
+    try:
+        out = accentizer.process_all(text)
+    except Exception as e:
+        print(f"[tts] ошибка ruaccent: {type(e).__name__}", flush=True)
+        return text
+    if manual:
+        for plain, wanted in manual.items():
+            pos = wanted.index("+")
+            body = "".join(r"\+?[её]" if ch in "её" else r"\+?" + re.escape(ch) for ch in plain)
+            pat = re.compile(rf"(?<![а-яё+]){body}(?![а-яё])", re.IGNORECASE)
+            out = pat.sub(lambda m: (lambda s: s[:pos] + "+" + s[pos:])(m.group(0).replace("+", "")), out)
+    return out
+
+
 def synth(text, speaker, rate=1.0):
     pause = torch.zeros(int(SAMPLE_RATE * 0.15))
     pieces = []
@@ -80,6 +124,7 @@ def synth(text, speaker, rate=1.0):
     pct = round(rate * 100)
     with _lock:
         for part in chunks(text):
+            part = apply_accent(part)
             if use_ssml:
                 ssml = f'<speak><prosody rate="{pct}%">{xml_escape(part)}</prosody></speak>'
                 audio = model.apply_tts(ssml_text=ssml, speaker=speaker, sample_rate=SAMPLE_RATE, put_accent=True, put_yo=True)
@@ -108,7 +153,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self._json(200, {"ok": True, "rss_mb": rss_mb(), "speakers": SPEAKERS, "format": AUDIO_FORMAT})
+            return self._json(200, {"ok": True, "rss_mb": rss_mb(), "speakers": SPEAKERS, "format": AUDIO_FORMAT, "accent": ACCENT_MODE})
         self._json(404, {"error": "нет такого адреса"})
 
     def do_POST(self):

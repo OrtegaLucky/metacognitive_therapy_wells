@@ -10,6 +10,8 @@ User=mct
 Group=mct
 WorkingDirectory=/opt/mct/app/tts
 Environment=TTS_MODEL=/opt/mct/tts-models/v5_6_ru.pt
+Environment=TTS_ACCENT_DIR=/opt/mct/tts-models/ruaccent
+Environment=HF_HUB_OFFLINE=1
 Environment=TTS_PORT=3011
 Environment=TTS_THREADS=2
 ExecStart=/opt/mct/tts-venv/bin/python -u /opt/mct/app/tts/server.py

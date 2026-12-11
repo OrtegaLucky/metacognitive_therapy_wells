@@ -28,23 +28,36 @@ export function parseStress(input) {
 	return { word, marked: word.slice(0, pos) + '+' + word.slice(pos) };
 }
 
+let cache = null;
+
+function compile(list) {
+	return list.map(({ word, marked }) => {
+		const pos = marked.indexOf('+');
+		const body = [...word].map((ch) => (ch === 'е' || ch === 'ё' ? '[её]' : ch)).join('');
+		return { pos, re: new RegExp(`(?<![${LETTER}+])${body}(?![${LETTER}])`, 'giu') };
+	});
+}
+
 export const listStress = () => getDb().prepare('SELECT word, marked FROM stress_words ORDER BY word').all();
 
 export function addStress({ word, marked }) {
 	getDb()
 		.prepare('INSERT INTO stress_words (word, marked, created_at) VALUES (?, ?, ?) ON CONFLICT(word) DO UPDATE SET marked = excluded.marked')
 		.run(word, marked, now());
+	cache = null;
 }
 
-export const removeStress = (word) => getDb().prepare('DELETE FROM stress_words WHERE word = ?').run(String(word ?? ''));
+export const removeStress = (word) => {
+	const r = getDb().prepare('DELETE FROM stress_words WHERE word = ?').run(String(word ?? ''));
+	cache = null;
+	return r;
+};
 
 /** Расставляет ударения из словаря: «Замок» → «Зам+ок» (регистр сохраняется; е и ё считаются одной буквой) */
-export function applyStress(text, list = listStress()) {
+export function applyStress(text, list) {
+	const rules = list ? compile(list) : (cache ??= compile(listStress()));
 	let out = String(text);
-	for (const { word, marked } of list) {
-		const pos = marked.indexOf('+');
-		const body = [...word].map((ch) => (ch === 'е' || ch === 'ё' ? '[её]' : ch)).join('');
-		const re = new RegExp(`(?<![${LETTER}+])${body}(?![${LETTER}])`, 'giu');
+	for (const { pos, re } of rules) {
 		out = out.replace(re, (m) => (m.includes('+') ? m : m.slice(0, pos) + '+' + m.slice(pos)));
 	}
 	return out;

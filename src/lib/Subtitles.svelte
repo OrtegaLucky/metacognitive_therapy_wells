@@ -17,19 +17,29 @@
 		return out;
 	});
 
+	// Сколько слов уже сказано (-1 — все светлые): меняется 2–3 раза/сек вместо 60 (без лишних перерасчётов раскладки)
+	const activeCount = $derived.by(() => {
+		if (pos < 0) return -1;
+		let n = 0;
+		for (const x of words) {
+			if (x.at < pos) n++;
+			else break;
+		}
+		return n;
+	});
+
 	let box = $state();
 	let shift = $state(0);
 	$effect(() => {
-		pos;
+		const n = activeCount;
 		text;
 		if (!box) return;
-		if (pos < 0) {
+		if (n <= 0) {
 			shift = 0;
 			return;
 		}
 		// Последнее сказанное слово — держим его во второй строке
-		const spans = box.querySelectorAll('span.on');
-		const last = spans[spans.length - 1];
+		const last = box.children[n - 1];
 		if (!last) {
 			shift = 0;
 			return;
@@ -40,7 +50,7 @@
 
 <div class="subs" class:scroll={pos < 0} style="height: {lh * lines}px; font-size: {size}px; line-height: {lh}px" aria-live="off">
 	<div class="inner" bind:this={box} style="transform: translateY({-shift}px)">
-		{#each words as x}<span class:on={pos < 0 || x.at < pos}>{x.w}</span>{' '}{/each}
+		{#each words as x, i}<span class:on={activeCount < 0 || i < activeCount}>{x.w}</span>{' '}{/each}
 	</div>
 </div>
 

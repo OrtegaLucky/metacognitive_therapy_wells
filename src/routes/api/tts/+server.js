@@ -35,7 +35,12 @@ export async function POST({ request }) {
 		const e = await res.json().catch(() => ({}));
 		return json({ error: e.error ?? 'Ошибка службы голоса' }, { status: res.status });
 	}
-	return new Response(res.body, {
-		headers: { 'content-type': 'audio/wav', 'x-synth-ms': res.headers.get('x-synth-ms') ?? '' }
-	});
+	const headers = {
+		'content-type': res.headers.get('content-type') || 'audio/wav',
+		'x-synth-ms': res.headers.get('x-synth-ms') ?? '',
+		'x-audio-ms': res.headers.get('x-audio-ms') ?? ''
+	};
+	const len = res.headers.get('content-length');
+	if (len) headers['content-length'] = len;
+	return new Response(res.body, { headers });
 }

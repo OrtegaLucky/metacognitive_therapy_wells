@@ -34,7 +34,11 @@
 			renderer.toneMapping = THREE.ACESFilmicToneMapping;
 			const scene = new THREE.Scene();
 			const pmrem = new THREE.PMREMGenerator(renderer);
-			scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+			const roomEnv = new RoomEnvironment();
+			const envRT = pmrem.fromScene(roomEnv, 0.04);
+			scene.environment = envRT.texture;
+			roomEnv.dispose();
+			pmrem.dispose();
 			scene.environmentIntensity = 0.9;
 			const camera = new THREE.PerspectiveCamera(22, 1, 0.05, 20);
 			scene.add(new THREE.HemisphereLight(0xffffff, 0x445544, 0.8));
@@ -180,6 +184,7 @@
 
 			cleanup = () => {
 				ro.disconnect();
+				envRT.dispose();
 				renderer.dispose();
 			};
 		})().catch((e) => {

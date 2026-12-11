@@ -10,7 +10,7 @@ if [ ! -x $VENV/bin/python ]; then
 	python3 -m venv $VENV
 	$VENV/bin/pip install --quiet --upgrade pip
 	$VENV/bin/pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
-	$VENV/bin/pip install --quiet numpy
+	$VENV/bin/pip install --quiet numpy lameenc
 fi
 $VENV/bin/python -c "import torch; print('torch', torch.__version__)"
 

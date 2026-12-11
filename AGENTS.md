@@ -21,6 +21,11 @@
 - Не удалять и не перезаписывать существующие файлы без явного разрешения.
 - Интерфейс на русском.
 
+## Окружение (WSL)
+- Рабочая папка проекта находится в WSL (Ubuntu): `/home/ortega/projects_claude/metacognitive_therapy_wells`.
+- При запуске из Windows (PowerShell) все команды проекта (`npm`, `node`, `bash scripts/e2e.sh`, `./deploy.sh` и др.) выполнять внутри Ubuntu через `wsl -d Ubuntu`, подключая Node из `nvm`: `export PATH="/home/ortega/.nvm/versions/node/v22.20.0/bin:$PATH"`.
+- Не запускать проект через Windows `node.exe`/`npm` (`/mnt/c/Program Files/nodejs/`): нативные зависимости (включая `better-sqlite3-multiple-ciphers`) собраны под Linux.
+
 ## Git
 - Ветки: `feature/`, `bugfix/`, `hotfix/`.
 - Коммиты: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`.
@@ -50,4 +55,9 @@ date-update: 2026-11-23 13:49
 ---
 date-update: 2026-11-25 13:29
 Модели — напрямую с сервера, без n8n (SPEC 12.2).
+---
+
+---
+date-update: 2026-12-11 09:58
+Добавлено правило про запуск команд проекта через WSL (Ubuntu) и nvm.
 ---

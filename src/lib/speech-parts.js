@@ -4,13 +4,16 @@
 // пока звучит всё уже готовое, сервер успевает озвучить следующий кусок.
 // Без зависимостей: её же берут speak.js (браузер), проверка и замер (node).
 
-export const FIRST_MIN = 25; // первое предложение короче — добавляем к нему начало следующего
+export const FIRST_MIN = 60; // короткое первое предложение дополняем следующим (если влезает в FIRST_MAX)
+export const FIRST_TINY = 25; // совсем короткое («Отлично!») — отрезаем начало следующего, если оно длинное
 export const FIRST_MAX = 150; // первый кусок не длиннее
+export const NEXT_MIN = 220; // следующие куски не мельчим после короткого старта (меньше швов и запросов)
 export const PART_MAX = 600; // любой кусок не длиннее (служба голоса сама режет больше 700)
 export const SOFT = 1.25; // предложение чуть длиннее предела берём целиком, а не рвём на обрывки
 
-/** Предел следующего куска: вдвое от предыдущего, не меньше прежнего предела, не больше PART_MAX. */
-export const nextLimit = (limit, len, first) => Math.min(PART_MAX, first ? 2 * len : Math.max(limit, 2 * len));
+/** Предел следующего куска: минимум NEXT_MIN, вдвое от предыдущего, не меньше прежнего предела, не больше PART_MAX. */
+export const nextLimit = (limit, len, first) =>
+	Math.min(PART_MAX, first ? Math.max(NEXT_MIN, 2 * len) : Math.max(limit, NEXT_MIN, 2 * len));
 /** Сколько можно взять целым предложением при пределе limit. */
 export const softLimit = (limit) => Math.min(PART_MAX, Math.floor(limit * SOFT));
 
@@ -81,8 +84,12 @@ export function speechParts(text) {
 		const first = !parts.length;
 		let cur = first ? take(FIRST_MAX) : take(limit, softLimit(limit));
 		if (first) {
-			// Совсем короткое первое предложение («Отлично!») — плюс начало следующего
-			if (cur.length < FIRST_MIN && queue.length) {
+			// Короткое первое предложение — добираем следующие целые, пока влезают в FIRST_MAX
+			while (cur.length < FIRST_MIN && queue.length && cur.length + 1 + queue[0].length <= FIRST_MAX) {
+				cur += ' ' + queue.shift();
+			}
+			// Совсем короткое («Отлично!»), а следующее слишком длинное — отрезаем его начало
+			if (cur.length < FIRST_TINY && queue.length) {
 				const nx = take(FIRST_MAX - cur.length - 1);
 				if (cur.length + 1 + nx.length <= FIRST_MAX) cur += ' ' + nx;
 				else queue.unshift(nx); // слишком длинное слово — не склеиваем

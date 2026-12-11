@@ -39,7 +39,8 @@ async function synth(text) {
 	const res = await fetch(TTS + '/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, speaker: SPEAKER }) });
 	const bytes = Buffer.from(await res.arrayBuffer());
 	if (!res.ok) throw new Error(`служба голоса ответила ${res.status}`);
-	return { ms: performance.now() - t0, dur: ((bytes.length - 44) / (24000 * 2)) * 1000 };
+	const audioMs = Number(res.headers.get('x-audio-ms')) || ((bytes.length - 44) / (24000 * 2)) * 1000;
+	return { ms: performance.now() - t0, dur: audioMs, kb: bytes.length / 1024 };
 }
 
 async function run(name, parts) {
@@ -57,12 +58,14 @@ async function run(name, parts) {
 		end = start + x.dur;
 	});
 	const s = (v) => (v / 1000).toFixed(2).replace('.', ',');
+	const kb = m.reduce((a, x) => a + x.kb, 0).toFixed(0);
 	return {
 		name,
 		parts: parts.map((p) => p.length).join('→'),
 		first: s(first),
 		pause: s(pauses.length ? Math.max(...pauses) : 0),
 		total: s(end),
+		kb,
 		synth: m.map((x) => s(x.ms)).join('/')
 	};
 }
@@ -73,5 +76,5 @@ for (const [label, t] of [['~150', T150], ['~450', T450], ['~900', T900]]) {
 	rows.push({ текст: `${label} (${t.length})`, ...(await run('старая', oldChunks(t))) });
 	rows.push({ текст: `${label} (${t.length})`, ...(await run('новая', speechParts(t))) });
 }
-console.log('нарезка | текст | куски, знаков | первый звук, с | наибольшая пауза, с | всего, с | синтез кусков, с');
-for (const r of rows) console.log(`${r.name} | ${r.текст} | ${r.parts} | ${r.first} | ${r.pause} | ${r.total} | ${r.synth}`);
+console.log('нарезка | текст | куски, знаков | КБ | первый звук, с | наибольшая пауза, с | всего, с | синтез кусков, с');
+for (const r of rows) console.log(`${r.name} | ${r.текст} | ${r.parts} | ${r.kb} | ${r.first} | ${r.pause} | ${r.total} | ${r.synth}`);

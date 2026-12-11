@@ -70,6 +70,7 @@
 		if (micMode === 'rec') return stopMic();
 		if (micMode !== 'idle') return;
 		stopVoice();
+		if (voiceOn) voice.unlock(); // прямо в нажатии — чтобы iPhone дал озвучить ответ после диктовки
 		micMode = 'starting';
 		try {
 			rec = await startRecording();

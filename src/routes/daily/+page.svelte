@@ -208,14 +208,16 @@
 		stopVoice();
 		if (voiceOn) voice.unlock(); // прямо в нажатии — иначе iPhone не даст звук
 		return async ({ update, result }) => {
+			// Запускаем озвучку сразу по ответу action, параллельно с обновлением __data.json (экономит сетевой круг)
+			const reply = result.type === 'success' && !result.data?.saved ? result.data?.reply : null;
+			if (voiceOn && reply) {
+				thinkStep = thinkStages.length - 1; // «Готовлю голос» — до первого звука
+				speak(reply);
+			}
 			await update({ reset: false });
 			busy = false;
 			pending = null;
-			const last = (data.daily?.messages ?? []).at(-1);
-			if (voiceOn && result.type === 'success' && last?.role === 'assistant' && !data.daily?.saved_at) {
-				thinkStep = thinkStages.length - 1; // «Готовлю голос» — до первого звука
-				speak(last.content);
-			} else thinkStep = -1;
+			if (!voiceOn || !reply) thinkStep = -1;
 		};
 	};
 
@@ -278,59 +280,61 @@
 			<a href="/" class="btn big done-btn">Готово</a>
 		</div>
 	{/if}
-{:else if !started}
-	<!-- Начало -->
-	{#if isMorning}
+{:else if !started && !isMorning}
+	<!-- Начало (вечер: сводка дня без лица) -->
+	<div class="appear">
+		<div class="head">
+			<Ring value={data.day.ringDone} total={data.day.ringTotal} size={84} />
+			<div><div class="t2">Итог дня</div><div class="muted small">остался этот разговор</div></div>
+		</div>
+		<div class="card">
+			<div class="tiles">
+				<div class="tile"><b>{data.day.postponed}</b><span>мысли отложено</span></div>
+				<div class="tile">
+					<b>{data.day.worryMinutes === null ? '—' : `${data.day.worryMinutes} мин`}{#if data.day.worryMinutes === 0}<Icon name="trophy" size={22} style="color: var(--accent)" label="Победа" />{/if}</b>
+					<span>{data.day.worryMinutes === null ? 'времени для беспокойства не было' : 'беспокойства вечером'}</span>
+				</div>
+				{#if data.day.att}<div class="tile"><b>{data.day.att}</b><span>упражнение</span></div>{/if}
+				{#if data.day.experiment}<div class="tile"><b>{data.day.experiment}</b><span>эксперимент</span></div>{/if}
+			</div>
+		</div>
+		{#if data.day.question}
+			<div class="card"><div class="muted small"><Icon name="help-circle" size={18} /> Вопрос дня</div><div class="q">{data.day.question}</div></div>
+		{/if}
+		<form method="POST" action="?/say" use:enhance={sending}>
+			<input type="hidden" name="model" value={model} />
+			<input type="hidden" name="kind" value={data.kind} />
+			<input type="hidden" name="speaker" value={voiceName} />
+			<input type="hidden" name="text" value="" />
+			<button type="submit" class="big"><Icon name="message-circle" size={22} />Поговорить · 5–7 мин</button>
+		</form>
+		{#if form?.error}<p class="error small">{form.error}</p>{/if}
+	</div>
+{:else}
+	{#if !started && isMorning}
 		<div class="appear">
 			<div class="scn-title">Доброе утро</div>
 			<p class="muted" style="margin: 0 0 14px">День {data.days} · этап {data.n}{data.topic?.title ? ` · тема: ${data.topic.title}` : ''}</p>
-			<Face avatar3d={data.avatar3d} height={300} />
-			<form method="POST" action="?/say" use:enhance={sending}>
-				<input type="hidden" name="model" value={model} />
-				<input type="hidden" name="kind" value={data.kind} />
-				<input type="hidden" name="speaker" value={voiceName} />
-				<input type="hidden" name="text" value="" />
-				<button type="submit" class="big" style="margin-top: 20px"><Icon name="player-play" size={20} />Начать · 8–12 минут</button>
-			</form>
-			{#if form?.error}<p class="error small">{form.error}</p>{/if}
-		</div>
-	{:else}
-		<div class="appear">
-			<div class="head">
-				<Ring value={data.day.ringDone} total={data.day.ringTotal} size={84} />
-				<div><div class="t2">Итог дня</div><div class="muted small">остался этот разговор</div></div>
-			</div>
-			<div class="card">
-				<div class="tiles">
-					<div class="tile"><b>{data.day.postponed}</b><span>мысли отложено</span></div>
-					<div class="tile">
-						<b>{data.day.worryMinutes === null ? '—' : `${data.day.worryMinutes} мин`}{#if data.day.worryMinutes === 0}<Icon name="trophy" size={22} style="color: var(--accent)" label="Победа" />{/if}</b>
-						<span>{data.day.worryMinutes === null ? 'времени для беспокойства не было' : 'беспокойства вечером'}</span>
-					</div>
-					{#if data.day.att}<div class="tile"><b>{data.day.att}</b><span>упражнение</span></div>{/if}
-					{#if data.day.experiment}<div class="tile"><b>{data.day.experiment}</b><span>эксперимент</span></div>{/if}
-				</div>
-			</div>
-			{#if data.day.question}
-				<div class="card"><div class="muted small"><Icon name="help-circle" size={18} /> Вопрос дня</div><div class="q">{data.day.question}</div></div>
-			{/if}
-			<form method="POST" action="?/say" use:enhance={sending}>
-				<input type="hidden" name="model" value={model} />
-				<input type="hidden" name="kind" value={data.kind} />
-				<input type="hidden" name="speaker" value={voiceName} />
-				<input type="hidden" name="text" value="" />
-				<button type="submit" class="big"><Icon name="message-circle" size={22} />Поговорить · 5–7 мин</button>
-			</form>
-			{#if form?.error}<p class="error small">{form.error}</p>{/if}
 		</div>
 	{/if}
-{:else}
-	<!-- Разговор -->
-	<Face avatar3d={data.avatar3d} {level} {shapes} mode={faceMode} height={all ? 120 : 300} />
 
-	<div class="allrow">
-		<button type="button" class="chip" onclick={() => (all = !all)}><Icon name="message-2" size={18} />{all ? 'Свернуть' : 'Весь разговор'}</button>
-	</div>
+	<!-- Лицо общее для утреннего старта и разговора — при нажатии «Начать» 3D-аватар не пересоздаётся -->
+	<Face avatar3d={data.avatar3d} {level} {shapes} mode={started ? faceMode : 'idle'} height={started && all ? 120 : 300} />
+
+	{#if !started}
+		<form method="POST" action="?/say" use:enhance={sending} class="appear">
+			<input type="hidden" name="model" value={model} />
+			<input type="hidden" name="kind" value={data.kind} />
+			<input type="hidden" name="speaker" value={voiceName} />
+			<input type="hidden" name="text" value="" />
+			<button type="submit" class="big" style="margin-top: 20px"><Icon name="player-play" size={20} />Начать · 8–12 минут</button>
+		</form>
+		{#if form?.error}<p class="error small">{form.error}</p>{/if}
+	{:else}
+		<!-- Разговор -->
+		<div class="allrow">
+			<button type="button" class="chip" onclick={() => (all = !all)}><Icon name="message-2" size={18} />{all ? 'Свернуть' : 'Весь разговор'}</button>
+		</div>
 
 	{#if all}
 		<div class="transcript appear-one">
@@ -404,6 +408,7 @@
 		<input type="hidden" name="speaker" value={voiceName} />
 		<button type="submit" class="link small">начать заново</button>
 	</form>
+	{/if}
 {/if}
 
 <style>

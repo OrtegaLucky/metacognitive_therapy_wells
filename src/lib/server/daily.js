@@ -278,6 +278,7 @@ export async function dailyStep(text, modelId, kind, speaker = '', formFd = null
 		if (row) db.prepare('UPDATE daily_checkins SET messages = ?, summary = ?, saved_at = ? WHERE id = ?').run(...args, row.id);
 		else db.prepare('INSERT INTO daily_checkins (kind, day, stage, started_at, messages, summary, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(kind, day, stage, at, ...args);
 	})();
+	return { reply, saved: !!summary };
 }
 
 /** Удалить сегодняшний разговор этого вида (записи в дневнике, сделанные итогом, остаются). */

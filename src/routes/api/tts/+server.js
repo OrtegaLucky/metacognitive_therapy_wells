@@ -20,12 +20,15 @@ export async function POST({ request }) {
 	const said = speakable(text);
 	if (!/[а-яёa-z0-9]/i.test(said)) return json({ error: 'Нечего озвучивать' }, { status: 400 });
 
+	const rawRate = Number(body.rate);
+	const rate = Number.isFinite(rawRate) ? Math.min(1.5, Math.max(0.6, rawRate)) : 1;
+
 	let res;
 	try {
 		res = await fetch(ttsBase() + '/tts', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ text: applyStress(numbersToWords(said)), speaker: String(body.speaker ?? 'xenia') }),
+			body: JSON.stringify({ text: applyStress(numbersToWords(said)), speaker: String(body.speaker ?? 'xenia'), rate }),
 			signal: AbortSignal.timeout(60_000)
 		});
 	} catch {

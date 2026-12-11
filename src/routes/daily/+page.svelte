@@ -10,6 +10,7 @@
 	import { QUICK_TYPES, answerFromData } from '$lib/form-answer.js';
 	import Face from '$lib/Face.svelte';
 	import Subtitles from '$lib/Subtitles.svelte';
+	import SpeedControl from '$lib/SpeedControl.svelte';
 	import Thinking from '$lib/Thinking.svelte';
 	import Icon from '$lib/Icon.svelte';
 	import Ring from '$lib/Ring.svelte';
@@ -56,7 +57,7 @@
 			// Кусок начал звучать: «Готовлю голос» закончено, субтитры идут по времени куска от его места в тексте
 			thinkStep = -1;
 			chunkBase = part?.offset ?? 0;
-			chunkStart = performance.now();
+			chunkStart = performance.now() - (part?.skipMs ?? 0);
 			chunkDur = ms;
 			chunkLen = t.length;
 		}
@@ -333,6 +334,7 @@
 	{:else}
 		<!-- Разговор -->
 		<div class="allrow">
+			<SpeedControl />
 			<button type="button" class="chip" onclick={() => (all = !all)}><Icon name="message-2" size={18} />{all ? 'Свернуть' : 'Весь разговор'}</button>
 		</div>
 
@@ -465,7 +467,8 @@
 	}
 	.allrow {
 		display: flex;
-		justify-content: flex-end;
+		justify-content: space-between;
+		align-items: center;
 		margin: 12px 0 0;
 	}
 	.chip {

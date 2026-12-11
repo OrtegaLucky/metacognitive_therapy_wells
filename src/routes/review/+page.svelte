@@ -5,6 +5,7 @@
 	import { createVoice, readSpeaker } from '$lib/speak.js';
 	import { startRecording, transcribe } from '$lib/recorder.js';
 	import QuickAnswer from '$lib/QuickAnswer.svelte';
+	import SpeedControl from '$lib/SpeedControl.svelte';
 	import { QUICK_TYPES, answerFromData } from '$lib/form-answer.js';
 
 	let { data, form } = $props();
@@ -342,6 +343,7 @@
 
 <p class="small row" style="align-items: center">
 	<label style="margin: 0"><input type="checkbox" bind:checked={voiceOn} onchange={setVoiceOn} style="width: auto" /> 🔊 Озвучивать ответы</label>
+	<SpeedControl />
 	{#if speaking}<button type="button" class="secondary" onclick={stopVoice}>Стоп</button>{/if}
 </p>
 {#if voiceError}<p class="error small">{voiceError}</p>{/if}

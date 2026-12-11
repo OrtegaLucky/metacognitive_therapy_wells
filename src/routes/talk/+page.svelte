@@ -2,6 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import Avatar from '$lib/Avatar.svelte';
+	import SpeedControl from '$lib/SpeedControl.svelte';
 	import { micSession } from '$lib/audio.js';
 	import { createVoice } from '$lib/speak.js';
 	import { BELIEF_TYPES, COPING } from '$lib/labels.js';
@@ -249,6 +250,7 @@
 {#if voiceOn}
 	<div class="avatar">
 		<Avatar {level} {mode} />
+		<SpeedControl />
 		{#if mode === 'speaking'}<button type="button" class="secondary" onclick={stopVoice}>Стоп</button>{/if}
 	</div>
 {/if}

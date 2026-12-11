@@ -1,5 +1,6 @@
 <script>
 	import { fmtDate } from '$lib/labels.js';
+	import { SPEECH_RATES, speechSettings, setSpeechRate, fmtRate } from '$lib/speech.svelte.js';
 
 	let { data, form } = $props();
 </script>
@@ -74,6 +75,16 @@
 		{#if !data.reminders.length}<li class="muted">все выключены</li>{/if}
 	</ul>
 </a>
+
+<div class="card" id="speed">
+	<h2 style="margin-top: 0">Скорость речи</h2>
+	<p class="small muted">Насколько быстро говорит аватар. Можно менять и прямо во время разговора кнопкой рядом с лицом.</p>
+	<div class="rates">
+		{#each SPEECH_RATES as r}
+			<button type="button" class="rate-btn" class:on={speechSettings.rate === r} onclick={() => setSpeechRate(r)}>{fmtRate(r)}</button>
+		{/each}
+	</div>
+</div>
 
 <div class="card" id="stress">
 	<h2 style="margin-top: 0">Ударения в озвучке</h2>
@@ -161,6 +172,24 @@
 	.stress-add {
 		display: flex;
 		gap: 8px;
+	}
+	.rates {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+	.rate-btn {
+		padding: 6px 12px;
+		border-radius: 12px;
+		border: 1px solid var(--line);
+		color: var(--text);
+		font-size: 15px;
+	}
+	.rate-btn.on {
+		border-color: var(--accent);
+		color: var(--accent);
+		background: var(--accent-soft);
+		font-weight: 600;
 	}
 	.stress-add input {
 		flex: 1;

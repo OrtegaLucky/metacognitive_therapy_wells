@@ -11,6 +11,38 @@ export const speech = $state({
 	stop: null // остановить звук
 });
 
+export const SPEECH_RATES = [0.75, 0.85, 0.9, 1, 1.15, 1.25];
+export const fmtRate = (r) => String(r).replace('.', ',') + '×';
+
+function readStoredRate() {
+	try {
+		const v = Number(localStorage.getItem('talk.rate'));
+		return SPEECH_RATES.includes(v) ? v : 1;
+	} catch {
+		return 1;
+	}
+}
+
+export const speechSettings = $state({ rate: readStoredRate() });
+
+let activeRateHandler = null;
+export function registerActiveRateHandler(fn) {
+	activeRateHandler = fn;
+}
+
+/** Сохраняет скорость речи и сразу применяет её, если аватар говорит прямо сейчас. */
+export function setSpeechRate(rate) {
+	const r = SPEECH_RATES.includes(rate) ? rate : 1;
+	if (speechSettings.rate === r) return;
+	speechSettings.rate = r;
+	try {
+		localStorage.setItem('talk.rate', String(r));
+	} catch {
+		/* без запоминания */
+	}
+	activeRateHandler?.(r);
+}
+
 /** Сколько символов текущего куска уже сказано (оценка по времени: точных отметок слов наш голос не даёт). */
 export function spokenChars(s = speech, nowMs = performance.now()) {
 	if (!s.duration) return 0;

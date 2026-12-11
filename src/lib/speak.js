@@ -3,7 +3,7 @@
 // Длинный текст — speakAll(): «растущие куски» (speech-parts.js) по цепочке, docs/voice/01-spec.md.
 import { unlockAudio, ensureRunning } from '$lib/audio.js';
 import { createLipsync } from '$lib/lipsync.js';
-import { speech } from '$lib/speech.svelte.js';
+import { speech, speechSettings, registerActiveRateHandler } from '$lib/speech.svelte.js';
 import { speechParts, joinParagraphs } from '$lib/speech-parts.js';
 
 export { speechParts, joinParagraphs };
@@ -34,6 +34,7 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 	let levelRaf = 0;
 	let activeAn = null;
 	let stopWait = null;
+	let rateRestart = null;
 	const activeSources = new Set();
 	const timers = new Set();
 	const cache = new Map();
@@ -59,9 +60,8 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 		onLevel(0, null);
 	}
 
-	/** Остановить текущую речь и все висящие заказы, не выставляя флаг stopped. */
-	function halt() {
-		runId++;
+	/** Остановить активный звук, таймеры и сетевые заказы (без смены runId — используется и при рестарте скорости). */
+	function dropPlayback() {
 		aborter?.abort();
 		aborter = null;
 		clearTimers();
@@ -74,9 +74,16 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 			}
 		}
 		activeSources.clear();
-		stopMeter();
 		stopWait?.();
 		stopWait = null;
+	}
+
+	/** Остановить текущую речь и все висящие заказы, не выставляя флаг stopped. */
+	function halt() {
+		runId++;
+		rateRestart = null;
+		dropPlayback();
+		stopMeter();
 	}
 
 	function startMeter(c) {
@@ -98,8 +105,8 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 		return an;
 	}
 
-	function load(text, speaker, signal) {
-		const key = speaker + '|' + text;
+	function load(text, speaker, signal, rate = speechSettings.rate) {
+		const key = speaker + '|' + rate + '|' + text;
 		if (cache.has(key)) {
 			const p = cache.get(key);
 			cache.delete(key);
@@ -110,7 +117,7 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 		const p = fetch('/api/tts', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ text: text.slice(0, 1000), speaker }),
+			body: JSON.stringify({ text: text.slice(0, 1000), speaker, rate }),
 			signal
 		}).then(async (res) => {
 			if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.status);
@@ -133,12 +140,12 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 		return c.decodeAudioData(bytes.slice(0));
 	}
 
-	function announcePart(text, durationMs, part, myRun) {
+	function announcePart(text, durationMs, part, myRun, skipMs = 0) {
 		if (stopped || myRun !== runId) return;
 		onStart?.(text, durationMs, part);
 		if (show) {
 			clearTimeout(hideTimer);
-			Object.assign(speech, { active: true, text, start: performance.now(), duration: durationMs, stop: () => api.stop() });
+			Object.assign(speech, { active: true, text, start: performance.now() - skipMs, duration: durationMs, stop: () => api.stop() });
 		}
 	}
 
@@ -208,71 +215,126 @@ export function createVoice({ onLevel: own, show = true, onStart, keep = false }
 			if (stopped || !parts.length) return { full };
 			halt();
 			const myRun = runId;
-			const ac = new AbortController();
-			aborter = ac;
 			const offsets = [];
 			let at = 0;
 			for (const p of parts) {
 				offsets.push(at);
 				at += p.length + 1;
 			}
-			const bufs = [];
-			const order = (i) => {
-				if (i >= parts.length || stopped || myRun !== runId || bufs[i]) return;
-				const bytes = load(parts[i], speaker, ac.signal).catch((e) =>
-					myRun === runId && !stopped ? load(parts[i], speaker, ac.signal) : Promise.reject(e)
-				);
-				bytes.then(
-					() => order(i + 1),
-					() => {}
-				);
-				bufs[i] = bytes.then((b) => (myRun === runId && !stopped ? decode(b, myRun) : null));
-				bufs[i].catch(() => {});
-			};
-			order(0);
 
-			const waitAbort = new Promise((r) => (stopWait = r));
 			let an = null;
-			let nextTime = 0;
-			let lastEnded = null;
-			try {
-				for (let i = 0; i < parts.length; i++) {
-					if (stopped || myRun !== runId) break;
-					order(i); // цепочка могла оборваться на ошибке — дозаказываем
-					const buf = await bufs[i];
-					if (stopped || myRun !== runId || !buf) break;
-					const c = await ctx();
-					if (!c || stopped || myRun !== runId) break;
-					if (!an) an = startMeter(c);
-					const now = c.currentTime;
-					const startAt = nextTime > now + 0.005 ? nextTime : now;
-					const src = c.createBufferSource();
-					src.buffer = buf;
-					src.connect(an);
-					activeSources.add(src);
-					lastEnded = new Promise((resolve) => {
-						src.onended = () => {
-							activeSources.delete(src);
-							resolve();
-						};
-					});
-					const partMeta = { index: i, count: parts.length, offset: offsets[i], full };
-					const delayMs = Math.max(0, (startAt - now) * 1000);
-					if (delayMs < 15) announcePart(parts[i], buf.duration * 1000, partMeta, myRun);
-					else {
-						const tm = setTimeout(() => {
-							timers.delete(tm);
-							announcePart(parts[i], buf.duration * 1000, partMeta, myRun);
-						}, delayMs);
-						timers.add(tm);
-					}
-					src.start(startAt);
-					nextTime = startAt + buf.duration;
+			let startFrom = 0;
+			let startRatio = 0; // доля текущего куска (0..1), с которой нужно продолжить после смены скорости
+			let playingIndex = 0;
+			let playingStartedAt = 0;
+			let playingDurMs = 0;
+			let playingBaseRatio = 0;
+			let restartIdx = -1;
+			let restartRatio = 0;
+
+			const onRateChange = () => {
+				if (stopped || myRun !== runId) return;
+				const elapsed = playingDurMs > 0 ? (performance.now() - playingStartedAt) / playingDurMs : 0;
+				const ratio = Math.min(1, Math.max(0, playingBaseRatio + elapsed));
+				if (ratio >= 0.92 && playingIndex + 1 < parts.length) {
+					restartIdx = playingIndex + 1;
+					restartRatio = 0;
+				} else {
+					restartIdx = playingIndex;
+					restartRatio = ratio;
 				}
-				if (lastEnded && !stopped && myRun === runId) await Promise.race([lastEnded, waitAbort]);
-			} catch (e) {
-				if (myRun === runId && !stopped && e?.name !== 'AbortError') throw e;
+				dropPlayback();
+			};
+			rateRestart = onRateChange;
+			registerActiveRateHandler(onRateChange);
+
+			try {
+				while (startFrom < parts.length && !stopped && myRun === runId) {
+					const rate = speechSettings.rate;
+					const ac = new AbortController();
+					aborter = ac;
+					const isLive = () => !stopped && myRun === runId && restartIdx < 0;
+					const bufs = [];
+					const order = (i) => {
+						if (i >= parts.length || !isLive() || bufs[i]) return;
+						const bytes = load(parts[i], speaker, ac.signal, rate).catch((e) =>
+							isLive() ? load(parts[i], speaker, ac.signal, rate) : Promise.reject(e)
+						);
+						bytes.then(
+							() => order(i + 1),
+							() => {}
+						);
+						bufs[i] = bytes.then((b) => (isLive() ? decode(b, myRun) : null));
+						bufs[i].catch(() => {});
+					};
+					order(startFrom);
+
+					const waitAbort = new Promise((r) => (stopWait = r));
+					let nextTime = 0;
+					let lastEnded = null;
+					try {
+						for (let i = startFrom; i < parts.length; i++) {
+							if (!isLive()) break;
+							order(i); // цепочка могла оборваться на ошибке — дозаказываем
+							const buf = await bufs[i];
+							if (!isLive() || !buf) break;
+							const c = await ctx();
+							if (!c || !isLive()) break;
+							if (!an) an = startMeter(c);
+							const now = c.currentTime;
+							const startAt = nextTime > now + 0.005 ? nextTime : now;
+							// При переключении скорости на лету начинаем с той же доли куска (минус 0,25 с, чтобы не резать слово)
+							const offsetSec = i === startFrom && startRatio > 0 ? Math.min(Math.max(0, buf.duration - 0.15), Math.max(0, startRatio * buf.duration - 0.25)) : 0;
+							const remainSec = Math.max(0.05, buf.duration - offsetSec);
+							const skipMs = offsetSec * 1000;
+							const baseRatio = buf.duration > 0 ? offsetSec / buf.duration : 0;
+							const src = c.createBufferSource();
+							src.buffer = buf;
+							src.connect(an);
+							activeSources.add(src);
+							lastEnded = new Promise((resolve) => {
+								src.onended = () => {
+									activeSources.delete(src);
+									resolve();
+								};
+							});
+							const partMeta = { index: i, count: parts.length, offset: offsets[i], full, skipMs };
+							const markStart = () => {
+								if (!isLive()) return;
+								playingIndex = i;
+								playingStartedAt = performance.now();
+								playingDurMs = buf.duration * 1000;
+								playingBaseRatio = baseRatio;
+								announcePart(parts[i], buf.duration * 1000, partMeta, myRun, skipMs);
+							};
+							const delayMs = Math.max(0, (startAt - now) * 1000);
+							if (delayMs < 15) markStart();
+							else {
+								const tm = setTimeout(() => {
+									timers.delete(tm);
+									markStart();
+								}, delayMs);
+								timers.add(tm);
+							}
+							src.start(startAt, offsetSec);
+							nextTime = startAt + remainSec;
+						}
+						if (lastEnded && isLive()) await Promise.race([lastEnded, waitAbort]);
+					} catch (e) {
+						if (restartIdx < 0 && myRun === runId && !stopped && e?.name !== 'AbortError') throw e;
+					}
+					if (restartIdx >= 0 && !stopped && myRun === runId) {
+						startFrom = restartIdx;
+						startRatio = restartRatio;
+						restartIdx = -1;
+						restartRatio = 0;
+					} else break;
+				}
 			} finally {
+				if (rateRestart === onRateChange) {
+					rateRestart = null;
+					registerActiveRateHandler(null);
+				}
 				if (myRun === runId) {
 					clearTimers();
 					stopWait = null;

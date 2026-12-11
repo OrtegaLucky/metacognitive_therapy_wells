@@ -6,6 +6,7 @@
 	import { speech, spokenChars } from './speech.svelte.js';
 	import Face from './Face.svelte';
 	import Subtitles from './Subtitles.svelte';
+	import SpeedControl from './SpeedControl.svelte';
 	import Icon from './Icon.svelte';
 
 	let { avatar3d = false } = $props();
@@ -24,6 +25,7 @@
 
 {#if speech.active}
 	<div class="ov appear-one" role="region" aria-label="Голос">
+		<div class="spd-ov"><SpeedControl overlay /></div>
 		<button type="button" class="x" aria-label="Остановить" onclick={() => speech.stop?.()}><Icon name="x" /></button>
 		<Face {avatar3d} level={speech.level} shapes={speech.shapes} mode="speaking" height={220} />
 		<div class="sub"><Subtitles text={speech.text} {pos} size={18} /></div>
@@ -43,6 +45,12 @@
 		padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 16px;
 		border-radius: 0 0 24px 24px;
 		box-shadow: 0 12px 30px rgb(0 0 0 / 0.45);
+	}
+	.spd-ov {
+		position: absolute;
+		top: calc(env(safe-area-inset-top, 0px) + 20px);
+		left: 24px;
+		z-index: 2;
 	}
 	.x {
 		position: absolute;

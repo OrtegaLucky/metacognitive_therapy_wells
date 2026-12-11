@@ -12,6 +12,7 @@ import threading
 import time
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from xml.sax.saxutils import escape as xml_escape
 
 import torch
 
@@ -72,12 +73,18 @@ def encode_mp3(pcm):
     return bytes(enc.encode(pcm) + enc.flush())
 
 
-def synth(text, speaker):
+def synth(text, speaker, rate=1.0):
     pause = torch.zeros(int(SAMPLE_RATE * 0.15))
     pieces = []
+    use_ssml = abs(rate - 1.0) >= 0.01
+    pct = round(rate * 100)
     with _lock:
         for part in chunks(text):
-            audio = model.apply_tts(text=part, speaker=speaker, sample_rate=SAMPLE_RATE, put_accent=True, put_yo=True)
+            if use_ssml:
+                ssml = f'<speak><prosody rate="{pct}%">{xml_escape(part)}</prosody></speak>'
+                audio = model.apply_tts(ssml_text=ssml, speaker=speaker, sample_rate=SAMPLE_RATE, put_accent=True, put_yo=True)
+            else:
+                audio = model.apply_tts(text=part, speaker=speaker, sample_rate=SAMPLE_RATE, put_accent=True, put_yo=True)
             pieces += [audio, pause]
     pcm = (torch.cat(pieces[:-1]).clamp(-1, 1) * 32767).to(torch.int16).numpy().tobytes()
     audio_ms = round(len(pcm) / (SAMPLE_RATE * 2) * 1000)
@@ -112,6 +119,12 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(min(length, 20000)) or b"{}")
             text = str(data.get("text", "")).strip()
             speaker = str(data.get("speaker", "xenia"))
+            try:
+                rate = float(data.get("rate", 1.0))
+            except (TypeError, ValueError):
+                rate = 1.0
+            if not (0.6 <= rate <= 1.5):
+                rate = min(1.5, max(0.6, rate))
         except (ValueError, json.JSONDecodeError):
             return self._json(400, {"error": "неверный запрос"})
         if not text or len(text) > MAX_TEXT:
@@ -120,7 +133,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": "неизвестный голос"})
         t0 = time.time()
         try:
-            audio, mime, audio_ms = synth(text, speaker)
+            audio, mime, audio_ms = synth(text, speaker, rate)
         except Exception as e:  # модель иногда не принимает отдельные символы
             print(f"[tts] ошибка синтеза: {e}", flush=True)
             return self._json(500, {"error": "не удалось озвучить текст"})
@@ -132,7 +145,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Audio-Ms", str(audio_ms))
         self.end_headers()
         self.wfile.write(audio)
-        print(f"[tts] POST /tts 200 {len(text)} зн. -> {len(audio) / 1024:.1f} КБ {AUDIO_FORMAT} ({audio_ms / 1000:.1f} с) за {ms} мс", flush=True)
+        rtag = f" {rate:g}x" if abs(rate - 1.0) >= 0.01 else ""
+        print(f"[tts] POST /tts 200 {len(text)} зн.{rtag} -> {len(audio) / 1024:.1f} КБ {AUDIO_FORMAT} ({audio_ms / 1000:.1f} с) за {ms} мс", flush=True)
 
     def log_message(self, fmt, *args):
         # Текст реплик в журнал не пишем (SPEC 13.1) — только служебное; успешный /tts логируется выше с таймингами

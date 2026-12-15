@@ -1,7 +1,7 @@
 // Текущий этап и проверка условий перехода (SPEC 5, 4.8)
 import { getDb, now } from './db.js';
 import { getStage } from './content.js';
-import { BELIEF_TYPES, JOURNAL_KINDS } from '$lib/labels.js';
+import { BELIEF_TYPES, JOURNAL_KINDS, EXERCISES } from '$lib/labels.js';
 
 export const LAST_STAGE = 11;
 
@@ -102,6 +102,20 @@ export function checkUnlock(stageNumber) {
 				done: left <= 0
 			});
 		}
+	}
+
+	if (rule.requires_exercise) {
+		const ex = rule.requires_exercise;
+		const label = EXERCISES[ex]?.label ?? ex;
+		const rows = db.prepare("SELECT payload FROM journal_entries WHERE kind = 'att' AND created_at >= ?").all(runStart());
+		const done = rows.some((r) => {
+			try {
+				return JSON.parse(r.payload || '{}').exercise === ex;
+			} catch {
+				return false;
+			}
+		});
+		items.push({ key: 'exercise', label: `Опыт «${label}» пройден`, done, link: '/exercises' });
 	}
 
 	if (rule.min_experiments) {

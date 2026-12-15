@@ -6,7 +6,7 @@
 import { checkUnlock, LAST_STAGE } from './stages.js';
 import { getStage } from './content.js';
 
-const ORDER = ['scale', 'formulation', 'beliefs', 'plan', 'new_way', 'experiments', 'entries', 'threshold', 'days', 'gad7', 'review', 'rerating'];
+const ORDER = ['scale', 'formulation', 'beliefs', 'plan', 'new_way', 'exercise', 'experiments', 'entries', 'threshold', 'days', 'gad7', 'review', 'rerating'];
 
 // Ежедневные записи: что сделать и где
 const ENTRY = {
@@ -39,6 +39,13 @@ function describe(it) {
 			return { title: 'Напишите свой план на случай триггера', text: 'Коротко, чтобы прочитать за минуту, когда трудно.', button: 'Открыть «Мой план»', href: '/plan' };
 		case 'new_way':
 			return { title: 'Подведите итог: старый способ → новый способ', text: 'Что вы делали с беспокойством раньше и что делаете теперь.', button: 'Открыть «Мой план»', href: '/plan' };
+		case 'exercise':
+			return {
+				title: it.label,
+				text: 'Короткий 2-минутный опыт: сравнить подавление мысли и спокойное наблюдение.',
+				button: 'Открыть упражнения',
+				href: '/exercises'
+			};
 		case 'experiments':
 			return {
 				title: `Проведите эксперимент этапа · ${it.progress}`,
@@ -82,8 +89,9 @@ function describe(it) {
 }
 
 // Итог этапа (docs/ux/02-journey.md, момент 9): GAD-7, переоценка убеждений, разбор с моделью.
-// Всё остальное — практика этапа. Итог открывается, когда практика выполнена.
+// Порог веры (threshold) проверяется уже ПОСЛЕ переоценки убеждений, чтобы не блокировать сам вход в «Итог этапа».
 export const FINISH_KEYS = ['gad7', 'rerating', 'review'];
+const PRACTICE_EXCLUDE = [...FINISH_KEYS, 'threshold'];
 
 /**
  * Переход на следующий этап — для «Мой путь», «Сейчас» и модели.
@@ -92,11 +100,12 @@ export const FINISH_KEYS = ['gad7', 'rerating', 'review'];
 export function transition(n) {
 	const u = checkUnlock(n);
 	if (!u.hasRule || n >= LAST_STAGE) return { hasRule: false };
-	const practiceOk = u.items.filter((i) => !FINISH_KEYS.includes(i.key)).every((i) => i.done);
+	const practiceOk = u.items.filter((i) => !PRACTICE_EXCLUDE.includes(i.key)).every((i) => i.done);
+	const finishOk = u.items.filter((i) => FINISH_KEYS.includes(i.key)).every((i) => i.done);
 	const missing = u.items.filter((i) => !i.done).map((i) => i.label.charAt(0).toLowerCase() + i.label.slice(1));
 	let todo;
 	if (u.ok) todo = { title: `Все условия выполнены — можно переходить на этап ${n + 1}`, button: 'Подвести и перейти', href: '/finish' };
-	else if (practiceOk)
+	else if (practiceOk && !finishOk)
 		todo = {
 			title: 'Практика этапа выполнена — осталось подвести итог',
 			text: `Не хватает: ${missing.join('; ')}. Это экран «Итог этапа»: 4 коротких шага по 3–7 минут, можно по частям; в конце — переход.`,
@@ -117,19 +126,22 @@ export function transition(n) {
 	};
 }
 
-/** Задачи этапа n, разделённые на практику и итог. */
+/** Задачи этапа n, разделённые на практику, итог и порог веры. */
 export function stageTasks(n) {
 	const u = checkUnlock(n);
-	const practice = u.items.filter((i) => !FINISH_KEYS.includes(i.key));
+	const practice = u.items.filter((i) => !PRACTICE_EXCLUDE.includes(i.key));
 	const finish = u.items.filter((i) => FINISH_KEYS.includes(i.key));
+	const threshold = u.items.find((i) => i.key === 'threshold') ?? null;
 	return {
 		hasRule: u.hasRule,
 		ok: u.ok,
 		practice,
 		finish,
+		threshold,
 		practiceDone: practice.filter((i) => i.done).length,
 		finishDone: finish.filter((i) => i.done).length,
-		practiceOk: practice.every((i) => i.done)
+		practiceOk: practice.every((i) => i.done),
+		finishOk: finish.every((i) => i.done)
 	};
 }
 

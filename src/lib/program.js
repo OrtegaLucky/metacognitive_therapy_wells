@@ -7,12 +7,13 @@ export const TOOLS = [
 	{ id: 'talk', label: 'Разговор: схема беспокойства', href: '/talk', fromStage: 1, only: true },
 	{ id: 'beliefs', label: 'Убеждения и их оценка', href: '/beliefs', fromStage: 1 },
 	{ id: 'gad7', label: 'Шкала GAD-7', href: '/scales', fromStage: 1 },
+	{ id: 'bear', label: 'Белый медведь (подавление)', href: '/exercises', fromStage: 1 },
 	{ id: 'trigger', label: 'Заметил триггер → отложил', href: '/', fromStage: 2 },
 	{ id: 'window', label: 'Время для беспокойства', href: '/window', fromStage: 2 },
 	{ id: 'train', label: 'Поезд мыслей', href: '/exercises', fromStage: 2 },
 	{ id: 'assoc', label: 'Свободная ассоциация', href: '/exercises', fromStage: 2 },
+	{ id: 'tiger', label: 'Задача с тигром', href: '/exercises', fromStage: 2 },
 	{ id: 'type2', label: 'Отметка «беспокойство о беспокойстве»', href: '/diary?new=type2&back=/', fromStage: 2 },
-	{ id: 'bear', label: 'Белый медведь', href: '/exercises', fromStage: 4 },
 	{ id: 'problem', label: 'Решение или беспокойство?', href: '/problem', fromStage: 7 },
 	{ id: 'plan', label: 'Мой план', href: '/plan', fromStage: 9 }
 ];

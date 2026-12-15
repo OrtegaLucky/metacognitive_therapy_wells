@@ -29,10 +29,12 @@ const parse = (s) => {
 	}
 };
 
-/** Шаг эксперимента 1..5: выбран → прогноз → сделал → что случилось → вывод. */
+/** Шаг эксперимента 1..3: подготовка → проведение → разбор и вывод. */
 export function experimentStep(x) {
-	if (x.completed_at) return 5;
-	return 1 + [x.prediction, x.what_i_did, x.what_happened].filter((v) => v && String(v).trim()).length;
+	if (x.completed_at) return 3;
+	const isDaily = x.kind === 'stop_reassurance' || x.kind === 'day_with_without' || x.kind === 'worry_mismatch';
+	if (!isDaily && (x.what_happened?.trim() || x.gpt_questions)) return 3;
+	return 2;
 }
 
 /** Все события текущей практики с момента since (ISO), по времени. */
@@ -90,6 +92,7 @@ export function daySummary(day = todayKey()) {
 		att: att.length > 0,
 		morning: ev.some((e) => e.kind === 'morning'),
 		evening: ev.some((e) => e.kind === 'evening'),
+		experimentsDone: ev.filter((e) => e.kind === 'experiment_done').length,
 		other: ev.filter((e) => ['type2', 'free', 'problem'].includes(e.kind)).length,
 		events: ev
 	};
@@ -101,6 +104,7 @@ export function dayLine(s) {
 	if (s.postponed || s.notPostponed) parts.push(`отложено ${s.postponed}`);
 	if (s.worryMinutes !== null) parts.push(`беспокойства ${s.worryMinutes} мин`);
 	if (s.att) parts.push(`упражнение ${s.attMinutes} мин`);
+	if (s.experimentsDone) parts.push(s.experimentsDone === 1 ? 'эксперимент ✓' : `экспериментов ${s.experimentsDone} ✓`);
 	if (s.morning) parts.push('утро');
 	if (s.evening) parts.push('итог дня');
 	if (s.other) parts.push(`записей ${s.other}`);

@@ -191,6 +191,13 @@
 	const hapVal = (e) => hapDraft[e.id] ?? e.what_happened ?? '';
 	const currentStep = (e) => {
 		if (manualStep[e.id]) return manualStep[e.id];
+		const ek = EXPERIMENT_KINDS[e.kind];
+		// Многодневные эксперименты (этапы 6–7) не перебрасываем на шаг 3 после первой дневной отметки:
+		// человек сам нажимает «Перейти к выводу ›», когда накопит наблюдения.
+		if (ek?.daily) {
+			if (e.gpt_questions || (form?.id === e.id && form?.error)) return 3;
+			return 2;
+		}
 		if (hapVal(e).trim() || e.gpt_questions || (form?.id === e.id && form?.error)) return 3;
 		return 2;
 	};
@@ -230,7 +237,23 @@
 
 	const errFor = (id) => (form?.error && form?.id === id ? form.error : '');
 	const testedLabel = (n) => (n === 0 ? 'ещё не проверяли' : n === 1 ? 'проверяли 1 раз' : n >= 2 && n <= 4 ? `проверяли ${n} раза` : `проверяли ${n} раз`);
+	const stageDone = $derived(data.stageProgress?.done ?? 0);
+	const stageNeed = $derived(data.stageProgress?.need ?? 0);
+	const stageQuotaMet = $derived(stageNeed > 0 && stageDone >= stageNeed);
 </script>
+
+{#if stageNeed > 0 && !completedExp}
+	<div class="stage-bar" class:ok={stageQuotaMet}>
+		<Icon name={stageQuotaMet ? 'circle-check' : 'flask'} size={18} style="color: {stageQuotaMet ? 'var(--accent)' : 'var(--icon)'}" />
+		<span>
+			{#if stageQuotaMet}
+				<b>Этап {data.stage}: выполнено {stageDone} из {stageNeed}</b> — минимум этапа закрыт (результаты ниже; можно провести ещё для закрепления)
+			{:else}
+				Этап {data.stage}: завершено <b>{stageDone} из {stageNeed}</b>
+			{/if}
+		</span>
+	</div>
+{/if}
 
 {#if completedExp}
 	<!-- ЭКРАН ЗАВЕРШЕНИЯ: спокойный итог и понятный выход на главную или к новому эксперименту -->
@@ -632,6 +655,11 @@
 					<p class="purpose">{k.purpose}</p>
 
 					<div class="q-title">Какое убеждение проверим сегодня?</div>
+					{#if k.belief}
+						<p class="small muted" style="margin: 0 0 10px">
+							Этот эксперимент проверяет группу «{BELIEF_LABEL[k.belief]}». Повторять его с тем же убеждением в разные дни — правильно.
+						</p>
+					{/if}
 					<div class="belief-list">
 						{#each sortedBeliefs.primary as b, idx (b.id)}
 							<button
@@ -833,7 +861,7 @@
 {/if}
 
 {#if done.length && !completedExp}
-	<details class="history">
+	<details class="history" open={stageQuotaMet && !activeExp}>
 		<summary>Завершённые эксперименты · {done.length}</summary>
 		{#each done as e (e.id)}
 			<div class="card small">
@@ -851,6 +879,23 @@
 {/if}
 
 <style>
+	.stage-bar {
+		display: flex;
+		align-items: flex-start;
+		gap: 8px;
+		padding: 10px 14px;
+		margin-bottom: 12px;
+		border-radius: 12px;
+		background: var(--panel);
+		border: 1px solid var(--line);
+		font-size: 14px;
+		line-height: 1.4;
+		color: var(--muted);
+	}
+	.stage-bar.ok {
+		border-color: var(--accent);
+		color: var(--text);
+	}
 	.step-head {
 		margin-bottom: 12px;
 	}

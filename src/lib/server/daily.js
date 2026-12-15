@@ -112,7 +112,7 @@ function dailyData(kind) {
 	const at = (a) => (firstTime(rules, a) ? ` (напоминание в ${firstTime(rules, a)})` : '');
 	const practice = [];
 	if (enabled.includes('trigger')) practice.push('замечать мысли-триггеры «а вдруг…», откладывать беспокойство до вечера и отмечать в приложении');
-	if (enabled.includes('att')) practice.push(`упражнение внимания, 10–12 минут${at('att')}`);
+	if (enabled.includes('att')) practice.push(`упражнение на отстранённость, 2–5 минут${at('att')}`);
 	if (enabled.includes('worry_window')) practice.push(`время для беспокойства, 15 минут${at('worry_window')}`);
 	if (enabled.includes('problem')) practice.push('«решение или беспокойство?» — когда накатит тревожная мысль');
 	out.push(practice.length ? 'Ежедневная практика этапа:\n' + practice.map((x) => '- ' + x).join('\n') : 'Ежедневной практики на этом этапе ещё нет — задания этапа делаются один раз.');

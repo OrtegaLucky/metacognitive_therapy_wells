@@ -7,7 +7,7 @@
 	let allStages = $state(false);
 	let allMechanics = $state(false);
 	const HOW = [
-		{ href: '/exercises', icon: 'headphones', title: 'Упражнение внимания', text: '10–12 минут со звуками' },
+		{ href: '/exercises', icon: 'headphones', title: 'Упражнения (отстранённость)', text: '2–5 минут: поезд, слова, тигр, медведь' },
 		{ href: '/experiments', icon: 'flask', title: 'Эксперименты', text: 'проверить убеждение на деле' },
 		{ href: '/problem', icon: 'bulb', title: 'Решение или беспокойство?', text: 'когда накатила мысль' }
 	];

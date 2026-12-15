@@ -14,13 +14,21 @@
 		train:
 			'Представьте, что вы стоите на платформе. Мысли — это вагоны поезда, которые проезжают мимо. Вы видите их, но не садитесь в вагон.',
 		assoc:
-			'Я буду медленно называть слова. Пусть мысли и образы приходят и уходят сами. Не удерживайте их и не прогоняйте.'
+			'Я буду медленно называть слова. Пусть мысли и образы приходят и уходят сами. Не удерживайте их и не прогоняйте.',
+		tiger:
+			'Закройте глаза и представьте перед собой тигра. Не пытайтесь заставить его двигаться и не мешайте ему. Просто смотрите со стороны, что образ делает сам.'
 	};
 	const TRAIN_PROMPTS = [
 		'Просто смотрите, как мысли проезжают мимо.',
 		'Если заметили, что сели в вагон и едете за мыслью, — спокойно вернитесь на платформу.',
 		'Не нужно прогонять мысли и не нужно их удерживать.',
 		'Мысль — это просто событие в голове. Её можно не трогать.'
+	];
+	const TIGER_PROMPTS = [
+		'Просто наблюдайте за тигром. Не управляйте им — пусть происходит то, что происходит само.',
+		'Если тигр пошевелился, повернул голову, лёг или исчез — не вмешивайтесь, просто смотрите.',
+		'Если приходят другие мысли — не гоните их. Замечайте и возвращайтесь к спокойному наблюдению.',
+		'Образ живёт сам по себе — так же, как и тревожные мысли. С ними не нужно ничего делать.'
 	];
 	// Нейтральные слова и несколько «цепляющих» — так и задумано в упражнении
 	const WORDS = (
@@ -41,7 +49,7 @@
 	);
 	const available = $derived(Object.entries(EXERCISES).filter(([, ex]) => (ex.fromStage ?? 2) <= data.stage));
 
-	let exercise = $state('train');
+	let exercise = $state(data.stage < 2 ? 'bear' : 'train');
 	let minutes = $state(2);
 	let voiceOn = $state(true);
 	let phase = $state('setup'); // setup | running | done
@@ -142,10 +150,11 @@
 				await sleep(4500);
 			}
 		} else {
+			const prompts = exercise === 'tiger' ? TIGER_PROMPTS : TRAIN_PROMPTS;
 			for (let i = 0; live() && timeLeft() > 8000; i++) {
 				await sleep(Math.min(25_000, Math.max(0, timeLeft() - 6000)));
 				if (!live() || timeLeft() <= 6000) break;
-				await speak(TRAIN_PROMPTS[i % TRAIN_PROMPTS.length]);
+				await speak(prompts[i % prompts.length]);
 			}
 		}
 		while (live() && timeLeft() > 0) await sleep(300);
@@ -183,7 +192,7 @@
 		<p><a href="/" class="btn big">На главную</a> <a href="/exercises" class="btn secondary" data-sveltekit-reload>Ещё раз</a></p>
 	</div>
 {:else if phase === 'setup'}
-	<p class="lead">Тренировка внимания: пара минут в день. Сегодня сделано: {data.today}.</p>
+	<p class="lead">Отстранённая осознанность и опыты с мыслями: пара минут в день. Сегодня сделано: {data.today}.</p>
 	<div class="card">
 		{#each available as [id, ex]}
 			<label class="inline option">

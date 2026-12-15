@@ -1,14 +1,14 @@
 // Экран «Решение или беспокойство?» (этапы 7–8): отличить задачу (есть конкретный шаг) от прокручивания
 import { fail } from '@sveltejs/kit';
 import { getDb, now } from '$lib/server/db.js';
-import { getProfile } from '$lib/server/stages.js';
+import { getProfile, runStart } from '$lib/server/stages.js';
 
 const txt = (fd, n, max = 1000) => String(fd.get(n) ?? '').trim().slice(0, max);
 
 export function load() {
 	const items = getDb()
-		.prepare("SELECT id, created_at, stage, payload FROM journal_entries WHERE kind = 'problem' ORDER BY created_at DESC LIMIT 100")
-		.all()
+		.prepare("SELECT id, created_at, stage, payload FROM journal_entries WHERE kind = 'problem' AND created_at >= ? ORDER BY created_at DESC LIMIT 100")
+		.all(runStart())
 		.map((e) => ({ ...e, ...JSON.parse(e.payload) }));
 	return {
 		stage: getProfile().current_stage,

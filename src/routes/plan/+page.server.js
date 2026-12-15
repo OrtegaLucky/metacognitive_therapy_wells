@@ -1,7 +1,8 @@
-// Экран «Мой план» (этапы 9–10): план на случай триггера и «старый способ → новый способ»
+// Экран «Мой план» (этапы 9–10): план на случай триггера, «старый способ → новый способ» и сводка доказательств из экспериментов (Therapy Blueprint).
 import { getDb, now } from '$lib/server/db.js';
-import { getProfile } from '$lib/server/stages.js';
+import { getProfile, runStart } from '$lib/server/stages.js';
 import { COPING } from '$lib/labels.js';
+import { EXPERIMENT_KINDS } from '$lib/experiments.js';
 
 /** Подсказки из концептуализации, пока план пустой. */
 function defaults(db) {
@@ -19,7 +20,16 @@ function defaults(db) {
 export function load() {
 	const db = getDb();
 	const plan = db.prepare('SELECT * FROM plan WHERE id = 1').get();
-	return { plan, hints: defaults(db), stage: getProfile().current_stage };
+	const evidence = db
+		.prepare(
+			`SELECT e.id, e.kind, e.conclusion, e.belief_before_percent, e.belief_after_percent, e.completed_at, b.text AS belief_text
+			 FROM experiments e LEFT JOIN beliefs b ON b.id = e.belief_id
+			 WHERE e.completed_at IS NOT NULL AND e.created_at >= ?
+			 ORDER BY e.completed_at DESC`
+		)
+		.all(runStart())
+		.map((e) => ({ ...e, kindLabel: EXPERIMENT_KINDS[e.kind]?.label ?? e.kind }));
+	return { plan, hints: defaults(db), evidence, stage: getProfile().current_stage };
 }
 
 export const actions = {

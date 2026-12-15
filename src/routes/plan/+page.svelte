@@ -64,6 +64,20 @@
 		</section>
 	{/if}
 
+	{#if data.evidence?.length}
+		<section class="card memo">
+			<h2 class="sec-h">Мои доказательства из опытов</h2>
+			{#each data.evidence as ev (ev.id)}
+				<div class="block">
+					<div class="k">
+						{ev.kindLabel}{#if ev.belief_text} · «{ev.belief_text}»{/if}{#if ev.belief_before_percent != null && ev.belief_after_percent != null} ({ev.belief_before_percent}% → {ev.belief_after_percent}%){/if}
+					</div>
+					<div class="v">{ev.conclusion}</div>
+				</div>
+			{/each}
+		</section>
+	{/if}
+
 	<div class="actions">
 		<button
 			type="button"

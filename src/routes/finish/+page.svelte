@@ -7,8 +7,8 @@
 
 	let { data, form } = $props();
 
-	const NAMES = { summary: 'Что получилось', gad7: 'Самочувствие', rerating: 'Убеждения', review: 'Разбор' };
-	const idx = $derived(data.screen === 'ready' ? data.steps.length : Math.max(0, data.steps.indexOf(data.screen)));
+	const NAMES = { summary: 'Что получилось', gad7: 'Самочувствие', rerating: 'Убеждения', review: 'Разбор', threshold: 'Закрепление' };
+	const idx = $derived(data.screen === 'ready' || data.screen === 'threshold' ? data.steps.length : Math.max(0, data.steps.indexOf(data.screen)));
 	const label = $derived(data.screen === 'ready' ? 'Готово' : data.screen === 'practice' ? 'Практика' : NAMES[data.screen]);
 
 	// Переоценка: ползунки начинаются с последней оценки (без bind:value — он затёр бы её серединой шкалы)
@@ -86,6 +86,19 @@
 		<div class="scn-title">Разбор этапа</div>
 		<p class="muted" style="margin: 0 6px">Обсудите с собеседником, что получилось и что дальше. В конце сохраните свой итог — и вернитесь сюда.</p>
 		<a href="/review" class="btn big" style="margin-top: 26px"><Icon name="player-play" size={20} />Начать разбор · 5–7 минут</a>
+	</div>
+{:else if data.screen === 'threshold' && data.threshold}
+	<div class="appear center">
+		<div style="margin-top: 24px"><Icon name="flask" size={46} style="color: var(--accent)" /></div>
+		<div class="scn-title">Итог подведён, но вера ещё держится</div>
+		<p class="muted" style="margin: 0 6px">
+			Средняя вера в «{data.threshold.name}» сейчас <b>{data.threshold.avg ?? '—'}%</b> (цель этапа — ниже {data.threshold.max}%).
+			По протоколу Уэллса лучше провести ещё 1–2 эксперимента на этом этапе, чтобы вера снизилась по-настоящему.
+		</p>
+		<a href="/experiments" class="btn big" style="margin-top: 22px">Провести ещё эксперимент</a>
+		<p class="small muted" style="margin-top: 14px">
+			Если вы чувствуете, что готовы идти дальше, можно перейти вручную на экране <a href="/stage">«Мой этап»</a>.
+		</p>
 	</div>
 {:else}
 	<div class="appear center">

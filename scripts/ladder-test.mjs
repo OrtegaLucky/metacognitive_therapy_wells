@@ -26,30 +26,38 @@ ok(cat.mechanics.every((m) => m.name && m.images?.length >= 2 && m.contrast?.len
 ok(conceptOrder(cat, 2), ['trigger_worry', 'cas', 'meta_beliefs', 'type2', 'detached_mindfulness', 'postponement', 'att'], 'этап 2: семь понятий по логике метода');
 ok(conceptOrder(cat, 3).at(-1), 'uncontrollability', 'этап 3 добавляет неконтролируемость в конец');
 
-// Старые записи (углы, без ступеней) не считаются: начинаем с первого понятия
+// Приоритет текущего этапа: на этапе 3 сразу идёт новая тема этапа 3 (uncontrollability),
+// даже если прошлые темы этапа 1–2 обсуждались до лесенки (старые «углы» без steps)
 const old = [
 	['2026-12-04', 'detached_mindfulness'], ['2026-12-05', 'postponement'], ['2026-12-06', 'att'],
 	['2026-12-07', 'trigger_worry'], ['2026-12-08', 'type2'], ['2026-12-09', 'cas']
 ].map(([day, mechanic]) => ({ day, mechanic, angle: 'why' }));
-ok(pickConcept(2, old, '2026-12-10', cat), { mechanic: 'trigger_worry', mode: 'ladder', done: [] }, 'после старых «углов» лесенка начинается с триггера');
+ok(pickConcept(3, old, '2026-12-10', cat), { mechanic: 'uncontrollability', mode: 'ladder', done: [] }, 'на этапе 3 после старых «углов» сразу идёт тема этапа 3 — неконтролируемость');
 
-// Полный день: 7 ступеней → назавтра следующее понятие
-const full = [...old, { day: '2026-12-10', mechanic: 'trigger_worry', steps: ALL }];
-ok(pickConcept(2, full, '2026-12-11', cat).mechanic, 'cas', 'понятие пройдено за день → назавтра КАС');
+// После прохождения темы этапа 3 берём по-настоящему не обсуждавшееся понятие прошлых этапов (meta_beliefs), не повторяя старые «углы»
+const afterS3 = [...old, { day: '2026-12-10', mechanic: 'uncontrollability', steps: ALL }];
+ok(pickConcept(3, afterS3, '2026-12-11', cat), { mechanic: 'meta_beliefs', mode: 'ladder', done: [] }, 'после темы этапа 3 берём единственное не обсуждавшееся ранее понятие');
+
+// Чистая история этапа 2: сначала новые понятия этапа 2 (detached_mindfulness → postponement → att)
+ok(pickConcept(2, [], '2026-12-10', cat), { mechanic: 'detached_mindfulness', mode: 'ladder', done: [] }, 'чистый этап 2 начинается с понятия этапа 2 (отстранённая осознанность)');
+
+// Полный день: 7 ступеней → назавтра следующее понятие этапа 2
+const full = [{ day: '2026-12-10', mechanic: 'detached_mindfulness', steps: ALL }];
+ok(pickConcept(2, full, '2026-12-11', cat).mechanic, 'postponement', 'понятие пройдено за день → назавтра следующее понятие этапа');
 
 // Неполный день: продолжаем то же понятие с пройденными ступенями
-const part = [...old, { day: '2026-12-10', mechanic: 'trigger_worry', steps: ['know', 'try'] }];
-ok(pickConcept(2, part, '2026-12-11', cat), { mechanic: 'trigger_worry', mode: 'ladder', done: ['know', 'try'] }, 'утро не дошли до конца → назавтра то же понятие');
+const part = [{ day: '2026-12-10', mechanic: 'detached_mindfulness', steps: ['know', 'try'] }];
+ok(pickConcept(2, part, '2026-12-11', cat), { mechanic: 'detached_mindfulness', mode: 'ladder', done: ['know', 'try'] }, 'утро не дошли до конца → назавтра то же понятие');
 
 // Два неполных дня — не застреваем
-const two = [...part, { day: '2026-12-11', mechanic: 'trigger_worry', steps: [] }];
-ok(pickConcept(2, two, '2026-12-12', cat).mechanic, 'cas', 'два дня лесенки → дальше, даже если ступени не все');
+const two = [...part, { day: '2026-12-11', mechanic: 'detached_mindfulness', steps: [] }];
+ok(pickConcept(2, two, '2026-12-12', cat).mechanic, 'postponement', 'два дня лесенки → дальше, даже если ступени не все');
 
 // Пять ступеней — пройдено
 ok(progressOf([{ day: 'x', mechanic: 'cas', steps: ['know', 'mine'] }, { day: 'y', mechanic: 'cas', steps: ['how', 'contrast', 'try'] }], 'cas').steps.length, 5, 'ступени двух дней складываются');
 
 // Сегодняшний день в выбор не влияет (выбор один на весь день)
-ok(pickConcept(2, [...old, { day: '2026-12-10', mechanic: 'trigger_worry', steps: ALL }], '2026-12-10', cat).mechanic, 'trigger_worry', 'сегодняшний итог не меняет понятие дня');
+ok(pickConcept(2, [{ day: '2026-12-10', mechanic: 'detached_mindfulness', steps: ALL }], '2026-12-10', cat).mechanic, 'detached_mindfulness', 'сегодняшний итог не меняет понятие дня');
 
 // Все пройдены → повтор, не вчерашнее, главное на этапе
 const week = conceptOrder(cat, 2).map((mechanic, i) => ({ day: `2026-12-${String(10 + i).padStart(2, '0')}`, mechanic, steps: ALL }));

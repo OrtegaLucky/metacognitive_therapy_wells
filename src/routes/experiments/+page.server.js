@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fail } from '@sveltejs/kit';
 import { getDb, now } from '$lib/server/db.js';
-import { getProfile } from '$lib/server/stages.js';
-import { getStages } from '$lib/server/content.js';
+import { getProfile, stageStartedAt } from '$lib/server/stages.js';
+import { getStage, getStages } from '$lib/server/content.js';
 import { stageKinds } from '$lib/program.js';
 import { chatJson, LlmError, DEFAULT_MODEL, modelLabel } from '$lib/server/llm.js';
 import { EXPERIMENT_KINDS } from '$lib/experiments.js';
@@ -85,12 +85,18 @@ export function load() {
 		}
 	}
 
+	// Прогресс по экспериментам текущего этапа (сколько нужно и сколько уже завершено)
+	const stageNeed = getStage(stage)?.unlock_rule?.min_experiments ?? 0;
+	const stageDone = db
+		.prepare('SELECT count(*) AS c FROM experiments WHERE stage = ? AND completed_at IS NOT NULL AND created_at >= ?')
+		.get(stage, stageStartedAt(stage)).c;
+
 	// Основной эксперимент текущего этапа (если на этом этапе новый — он; иначе последний открытый не-custom)
 	const stageExp = here.find((k) => kinds.includes(k));
 	const nonCustom = kinds.filter((k) => k !== 'custom');
 	const primaryKind = stageExp ?? nonCustom.at(-1) ?? 'custom';
 
-	return { stage, kinds, here, primaryKind, beliefs, experiments, recentTriggers };
+	return { stage, kinds, here, primaryKind, beliefs, experiments, recentTriggers, stageProgress: { done: stageDone, need: stageNeed } };
 }
 
 function getOpen(db, id) {

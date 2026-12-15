@@ -32,11 +32,17 @@ export function load() {
 	const need = t.finish.map((i) => i.key); // какие шаги вообще есть у этапа
 
 	// Какой экран показать
-	// practice — практика этапа ещё не выполнена; summary — шаг 1; дальше первый невыполненный шаг; ready — всё готово
+	// practice — практика этапа ещё не выполнена; summary — шаг 1; дальше первый невыполненный шаг;
+	// threshold — всё пройдено, но вера в убеждение этапа ещё выше порога; ready — всё готово
 	let screen;
 	if (!t.practiceOk) screen = 'practice';
 	else if (fin.step < 1) screen = 'summary';
-	else screen = ['gad7', 'rerating', 'review'].find((k) => need.includes(k) && !done[k]) ?? 'ready';
+	else {
+		const nextFinish = ['gad7', 'rerating', 'review'].find((k) => need.includes(k) && !done[k]);
+		if (nextFinish) screen = nextFinish;
+		else if (t.threshold && !t.threshold.done) screen = 'threshold';
+		else screen = 'ready';
+	}
 
 	const started = stageStartedAt(n);
 	const stats = practiceStats(14);
@@ -51,6 +57,7 @@ export function load() {
 		steps: ['summary', ...['gad7', 'rerating', 'review'].filter((k) => need.includes(k))],
 		done,
 		practice: t.practice.map((i) => ({ label: i.label, done: i.done, link: i.link })),
+		threshold: t.threshold ? { name: t.threshold.name, avg: t.threshold.avg, max: t.threshold.max } : null,
 		stats: { done: stats.done, total: stats.total, list: stats.list.map((d) => d.on), postponed: sh.postponed, worryEmpty: sh.worryEmpty, worryTotal: sh.worryTotal, att: sh.att, experiments: sh.experimentsDone },
 		beliefs: screen === 'rerating' ? beliefs() : [],
 		questions: GAD7_QUESTIONS,

@@ -1,0 +1,11 @@
+# Сокет-активация синтеза речи Silero: держит порт 127.0.0.1:3011 без запуска Python,
+# пробуждает mct-tts.service при первом запросе.
+[Unit]
+Description=MCT: сокет синтеза речи Silero (127.0.0.1:3011)
+
+[Socket]
+ListenStream=127.0.0.1:3011
+Backlog=64
+
+[Install]
+WantedBy=sockets.target

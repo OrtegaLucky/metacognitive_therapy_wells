@@ -3,8 +3,10 @@ import { fail } from '@sveltejs/kit';
 import { getDb, now } from '$lib/server/db.js';
 import { getProfile } from '$lib/server/stages.js';
 import { EXERCISES } from '$lib/labels.js';
+import { warmupVoice } from '$lib/server/tts.js';
 
 export function load() {
+	warmupVoice({ tts: true });
 	const dayStart = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Moscow' }) + 'T00:00:00+03:00').toISOString();
 	const today = getDb()
 		.prepare("SELECT count(*) AS c FROM journal_entries WHERE kind = 'att' AND created_at >= ?")

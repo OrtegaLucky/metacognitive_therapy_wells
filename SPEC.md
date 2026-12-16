@@ -606,3 +606,11 @@ date-update: 2026-12-15 09:14
 - Эксперименты (`experiments/+page.server.js`, `+page.svelte`, `now.js`, `feed.js`): прогресс «N из M» этапа, автооткрытие списка завершённых при закрытой норме, честный статус в списке «День», исправлены `шаг X из 3` и многодневные эксперименты (не перебрасывает на Шаг 3 после первой дневной отметки).
 - Этапы 4–10: добавлена проверка `requires_exercise: "bear"` на этапе 4 (`stages.js`, `stages.json`), порог веры (`belief_threshold`) больше не блокирует вход в «Итог этапа» (`guide.js`, `finish/`), этап 6 расширен на проверки/мониторинг угроз/избегание (`experiments.js`, `DayLog.svelte`, `06.md`), на этап 7 добавлен эксперимент «Прогноз и реальность (несоответствие)» (`worry_mismatch`), исправлена фильтрация `/problem` по `runStart()`, в «Мой план» (`plan/`) добавлена сводка доказательств из завершённых экспериментов.
 ---
+
+---
+date-update: 2026-12-16 18:05
+Экономия памяти на main-сервере (STT + TTS по запросу, 0 МБ в простое):
+- `tts/server.py` и `stt/server.py`: добавлена поддержка systemd socket activation (`LISTEN_FDS=1`, `socket(fileno=3)`) и автозавершение процесса с кодом 0 через 15 мин простоя (`TTS_IDLE_SEC=900`, `STT_IDLE_SEC=900`), полностью возвращающее ~1,7 ГБ RAM/swap системе.
+- Добавлены `deploy/mct-tts.socket` и `deploy/mct-stt.socket`, обновлены `mct-tts.service`, `mct-stt.service` и `deploy.sh` (перезапускает STT/TTS только если они активны, не будит спящие).
+- В `src/lib/server/tts.js` добавлен тихий фоновый прогрев `warmupVoice()` (дебаунс 60 с) при открытии голосовых экранов (`/daily`, `/review`, `/talk`, `/exercises`, `/experiments`, `/library/stage/[n]`), в `src/lib/speak.js` таймаут первого запроса поднят до 30 с.
+---

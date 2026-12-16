@@ -7,8 +7,10 @@ import { hasAvatar3d } from '$lib/server/avatar.js';
 import { getProfile, daysSince, stageStartedAt, stageDays } from '$lib/server/stages.js';
 import { dayItems } from '$lib/server/now.js';
 import { daySummary, practiceStats } from '$lib/server/feed.js';
+import { warmupVoice } from '$lib/server/tts.js';
 
 export function load({ url }) {
+	warmupVoice({ tts: true, stt: true });
 	const kind = kindOf(url.searchParams.get('kind'));
 	const other = getDaily(kind === 'morning' ? 'evening' : 'morning');
 	const n = getProfile().current_stage;

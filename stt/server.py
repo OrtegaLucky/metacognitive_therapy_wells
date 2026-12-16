@@ -9,6 +9,8 @@ import io
 import json
 import os
 import resource
+import signal
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +21,7 @@ MODEL = os.environ.get("STT_MODEL", "small")
 MODELS_DIR = os.environ.get("STT_MODELS_DIR", "/opt/mct/stt-models")
 HOST = os.environ.get("STT_HOST", "127.0.0.1")
 PORT = int(os.environ.get("STT_PORT", "3012"))
+IDLE_SEC = int(os.environ.get("STT_IDLE_SEC", "900"))  # 0 — не выгружаться по простою
 THREADS = int(os.environ.get("STT_THREADS", "4"))
 BEAM = int(os.environ.get("STT_BEAM", "1"))
 MAX_BYTES = 15 * 1024 * 1024
@@ -28,6 +31,47 @@ model = WhisperModel(MODEL, device="cpu", compute_type="int8", cpu_threads=THREA
 print(f"[stt] модель {MODEL} загружена за {time.time() - _t:.1f} с", flush=True)
 
 _lock = threading.Lock()  # фразы распознаются по одной
+_activity_lock = threading.Lock()
+_last_active = time.monotonic()
+_active_reqs = 0
+
+
+def _req_enter():
+    global _last_active, _active_reqs
+    with _activity_lock:
+        _active_reqs += 1
+        _last_active = time.monotonic()
+
+
+def _req_leave():
+    global _last_active, _active_reqs
+    with _activity_lock:
+        _active_reqs = max(0, _active_reqs - 1)
+        _last_active = time.monotonic()
+
+
+class SystemdHTTPServer(ThreadingHTTPServer):
+    """Поддерживает systemd socket activation (LISTEN_FDS=1), а без него — обычный bind(HOST, PORT)."""
+    daemon_threads = True
+
+    def __init__(self, server_address, handler_cls):
+        from_systemd = (
+            os.environ.get("LISTEN_PID") == str(os.getpid())
+            and int(os.environ.get("LISTEN_FDS", "0")) >= 1
+        )
+        if from_systemd:
+            super().__init__(server_address, handler_cls, bind_and_activate=False)
+            self.socket = socket.socket(fileno=3)
+            self.server_address = self.socket.getsockname()
+        else:
+            super().__init__(server_address, handler_cls)
+
+    def process_request_thread(self, request, client_address):
+        _req_enter()
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            _req_leave()
 
 
 def rss_mb():
@@ -62,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self.send_json(200, {"ok": True, "model": MODEL, "rss_mb": rss_mb()})
+            return self.send_json(200, {"ok": True, "model": MODEL, "rss_mb": rss_mb(), "idle_sec": IDLE_SEC})
         self.send_json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -83,5 +127,30 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, out)
 
 
+def _idle_watchdog(httpd):
+    while True:
+        time.sleep(15)
+        with _activity_lock:
+            idle = time.monotonic() - _last_active
+            busy = _active_reqs > 0
+        if not busy and idle >= IDLE_SEC:
+            print(f"[stt] простой {int(idle)} с — завершаюсь для освобождения памяти", flush=True)
+            httpd.shutdown()
+            return
+
+
 if __name__ == "__main__":
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    httpd = SystemdHTTPServer((HOST, PORT), Handler)
+
+    def _stop(_sig, _frame):
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    if IDLE_SEC > 0:
+        threading.Thread(target=_idle_watchdog, args=(httpd,), daemon=True).start()
+    print(f"[stt] слушаю http://{httpd.server_address[0]}:{httpd.server_address[1]} (простой: {IDLE_SEC} с)", flush=True)
+    try:
+        httpd.serve_forever()
+    finally:
+        httpd.server_close()

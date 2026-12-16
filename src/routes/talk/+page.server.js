@@ -4,8 +4,10 @@ import { getDb, now } from '$lib/server/db.js';
 import { modelList, DEFAULT_MODEL } from '$lib/server/llm.js';
 import { openConversation } from '$lib/server/talk.js';
 import { BELIEF_TYPES, COPING } from '$lib/labels.js';
+import { warmupVoice } from '$lib/server/tts.js';
 
 export function load() {
+	warmupVoice({ tts: true, stt: true });
 	const f = getDb().prepare('SELECT trigger_examples, worry_chain, type2_worry FROM formulation WHERE id = 1').get();
 	return {
 		conv: openConversation(),

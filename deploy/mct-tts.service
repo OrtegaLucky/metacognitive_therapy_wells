@@ -2,7 +2,8 @@
 # Установка: deploy/setup-tts.sh на сервере.
 [Unit]
 Description=MCT: синтез речи Silero
-After=network.target
+Requires=mct-tts.socket
+After=network.target mct-tts.socket
 
 [Service]
 Type=simple
@@ -14,6 +15,7 @@ Environment=TTS_ACCENT_DIR=/opt/mct/tts-models/ruaccent
 Environment=HF_HUB_OFFLINE=1
 Environment=TTS_PORT=3011
 Environment=TTS_THREADS=2
+Environment=TTS_IDLE_SEC=900
 ExecStart=/opt/mct/tts-venv/bin/python -u /opt/mct/app/tts/server.py
 Restart=on-failure
 RestartSec=5
@@ -31,4 +33,4 @@ PrivateDevices=true
 UMask=0077
 
 [Install]
-WantedBy=multi-user.target
+Also=mct-tts.socket

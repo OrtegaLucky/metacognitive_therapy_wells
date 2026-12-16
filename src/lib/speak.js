@@ -125,7 +125,7 @@ export function createVoice({ onLevel: own, show = true, compact = false, onStar
 			if (signal.aborted) reqAc.abort();
 			else signal.addEventListener('abort', onOuterAbort, { once: true });
 		}
-		const reqTimeout = setTimeout(() => reqAc.abort(), 15_000);
+		const reqTimeout = setTimeout(() => reqAc.abort(), 30_000);
 		const p = fetch('/api/tts', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },

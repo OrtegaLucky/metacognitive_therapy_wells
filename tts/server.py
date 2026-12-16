@@ -8,6 +8,8 @@ import json
 import os
 import re
 import resource
+import signal
+import socket
 import threading
 import time
 import wave
@@ -30,6 +32,7 @@ MODEL_PATH = os.environ.get("TTS_MODEL", "/opt/mct/tts-models/v5_6_ru.pt")
 ACCENT_DIR = os.environ.get("TTS_ACCENT_DIR", "/opt/mct/tts-models/ruaccent")
 HOST = os.environ.get("TTS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("TTS_PORT", "3011"))
+IDLE_SEC = int(os.environ.get("TTS_IDLE_SEC", "900"))  # 0 — не выгружаться по простою
 SAMPLE_RATE = 24000
 MAX_TEXT = 1200  # 1000 символов текста + знаки ударения из словаря
 MP3_BITRATE = int(os.environ.get("TTS_MP3_BITRATE", "48"))
@@ -57,6 +60,47 @@ ACCENT_MODE = "ruaccent" if accentizer is not None else "silero"
 print(f"[tts] модель загружена за {time.time() - _t:.1f} с, формат: {AUDIO_FORMAT}, ударения: {ACCENT_MODE}, голоса: {', '.join(SPEAKERS)}", flush=True)
 
 _lock = threading.Lock()  # модель не рассчитана на параллельные вызовы
+_activity_lock = threading.Lock()
+_last_active = time.monotonic()
+_active_reqs = 0
+
+
+def _req_enter():
+    global _last_active, _active_reqs
+    with _activity_lock:
+        _active_reqs += 1
+        _last_active = time.monotonic()
+
+
+def _req_leave():
+    global _last_active, _active_reqs
+    with _activity_lock:
+        _active_reqs = max(0, _active_reqs - 1)
+        _last_active = time.monotonic()
+
+
+class SystemdHTTPServer(ThreadingHTTPServer):
+    """Поддерживает systemd socket activation (LISTEN_FDS=1), а без него — обычный bind(HOST, PORT)."""
+    daemon_threads = True
+
+    def __init__(self, server_address, handler_cls):
+        from_systemd = (
+            os.environ.get("LISTEN_PID") == str(os.getpid())
+            and int(os.environ.get("LISTEN_FDS", "0")) >= 1
+        )
+        if from_systemd:
+            super().__init__(server_address, handler_cls, bind_and_activate=False)
+            self.socket = socket.socket(fileno=3)
+            self.server_address = self.socket.getsockname()
+        else:
+            super().__init__(server_address, handler_cls)
+
+    def process_request_thread(self, request, client_address):
+        _req_enter()
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            _req_leave()
 
 
 def chunks(text, limit=700):
@@ -153,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self._json(200, {"ok": True, "rss_mb": rss_mb(), "speakers": SPEAKERS, "format": AUDIO_FORMAT, "accent": ACCENT_MODE})
+            return self._json(200, {"ok": True, "rss_mb": rss_mb(), "speakers": SPEAKERS, "format": AUDIO_FORMAT, "accent": ACCENT_MODE, "idle_sec": IDLE_SEC})
         self._json(404, {"error": "нет такого адреса"})
 
     def do_POST(self):
@@ -201,6 +245,30 @@ class Handler(BaseHTTPRequestHandler):
         print(f"[tts] {self.command} {self.path} {code}", flush=True)
 
 
+def _idle_watchdog(httpd):
+    while True:
+        time.sleep(15)
+        with _activity_lock:
+            idle = time.monotonic() - _last_active
+            busy = _active_reqs > 0
+        if not busy and idle >= IDLE_SEC:
+            print(f"[tts] простой {int(idle)} с — завершаюсь для освобождения памяти", flush=True)
+            httpd.shutdown()
+            return
+
+
 if __name__ == "__main__":
-    print(f"[tts] слушаю http://{HOST}:{PORT}", flush=True)
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    httpd = SystemdHTTPServer((HOST, PORT), Handler)
+
+    def _stop(_sig, _frame):
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    if IDLE_SEC > 0:
+        threading.Thread(target=_idle_watchdog, args=(httpd,), daemon=True).start()
+    print(f"[tts] слушаю http://{httpd.server_address[0]}:{httpd.server_address[1]} (простой: {IDLE_SEC} с)", flush=True)
+    try:
+        httpd.serve_forever()
+    finally:
+        httpd.server_close()

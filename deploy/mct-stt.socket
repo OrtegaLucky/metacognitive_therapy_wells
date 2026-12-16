@@ -1,0 +1,11 @@
+# Сокет-активация распознавания речи faster-whisper: держит порт 127.0.0.1:3012 без запуска Python,
+# пробуждает mct-stt.service при первом запросе.
+[Unit]
+Description=MCT: сокет распознавания речи faster-whisper (127.0.0.1:3012)
+
+[Socket]
+ListenStream=127.0.0.1:3012
+Backlog=64
+
+[Install]
+WantedBy=sockets.target

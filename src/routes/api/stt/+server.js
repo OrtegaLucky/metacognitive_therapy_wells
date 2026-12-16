@@ -1,10 +1,10 @@
 // Распознавание речи: передаёт запись в службу faster-whisper на этом же сервере (SPEC 12.3).
 // Доступно только после входа (hooks.server.js). Запись нигде не сохраняется.
 import { json } from '@sveltejs/kit';
-import { env } from '$env/dynamic/private';
+import { sttBase } from '$lib/server/tts.js';
 
 const MAX = 15 * 1024 * 1024;
-const base = () => env.STT_URL || 'http://127.0.0.1:3012';
+const base = sttBase;
 
 export async function POST({ request }) {
 	if (!/^audio\//.test(request.headers.get('content-type') ?? '')) return json({ error: 'Нужна аудиозапись' }, { status: 415 });

@@ -10,6 +10,7 @@ import { stageKinds } from '$lib/program.js';
 import { chatJson, LlmError, DEFAULT_MODEL, modelLabel } from '$lib/server/llm.js';
 import { EXPERIMENT_KINDS } from '$lib/experiments.js';
 import { BELIEF_LABEL } from '$lib/labels.js';
+import { warmupVoice } from '$lib/server/tts.js';
 
 const pct = (v) => {
 	const s = String(v ?? '').trim();
@@ -32,6 +33,7 @@ function currentPercent(db, beliefId) {
 }
 
 export function load() {
+	warmupVoice({ tts: true });
 	const db = getDb();
 	const stage = getProfile().current_stage;
 	const since = runStart();

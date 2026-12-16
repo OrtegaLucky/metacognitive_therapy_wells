@@ -6,8 +6,10 @@ import { getStage } from '$lib/server/content.js';
 import { getProfile, checkUnlock } from '$lib/server/stages.js';
 import { LlmError, DEFAULT_MODEL, modelList } from '$lib/server/llm.js';
 import { openReview, lastReview, savedReviews, reviewStep, daysSinceReview, kindOf, FINISH_TEXT, REVIEW_KINDS } from '$lib/server/review.js';
+import { warmupVoice } from '$lib/server/tts.js';
 
 export function load({ url }) {
+	warmupVoice({ tts: true, stt: true });
 	const stage = getProfile().current_stage;
 	const kind = kindOf(url.searchParams.get('kind'));
 	return {
